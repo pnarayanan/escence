@@ -1,0 +1,63 @@
+# Escence — Model routing and local storage configuration
+# Switch providers or tune tiers here without changing application code.
+
+storage:
+  db_path: data/escence.db
+  scans_dir: data/scans
+
+tiers:
+  routine:
+    provider: gemini
+    model: gemini-2.5-flash
+    video_fps: auto
+    allow_web_search: false
+
+  thorough:
+    provider: gemini
+    model: gemini-2.5-flash   # swap to gemini-2.5-pro if you want stronger reasoning here
+    video_fps: auto
+    allow_web_search: false
+
+  reanalyze:
+    provider: gemini
+    model: gemini-2.5-pro
+    video_fps: auto
+    allow_web_search: false
+
+# Switchable fallback / comparison providers (used in M1.4 multi-model eval):
+# fallbacks:
+#   glimpse_routine:
+#     provider: glimpse
+#     model: glimpse
+#     base_url: https://api.elorian.ai/v1
+#     reasoning_effort: high
+#     video_fps: auto
+#     allow_web_search: false # adapter maps this to tools: [] on Glimpse
+#
+#   glimpse_thorough:
+#     provider: glimpse
+#     model: glimpse
+#     base_url: https://api.elorian.ai/v1
+#     reasoning_effort: xhigh
+#     video_fps: auto
+#     allow_web_search: false
+#
+#   glimpse_reanalyze:
+#     provider: glimpse
+#     model: glimpse
+#     base_url: https://api.elorian.ai/v1
+#     reasoning_effort: max
+#     video_fps: auto
+#     allow_web_search: false
+#
+#   anthropic:
+#     provider: anthropic
+#     model: claude-sonnet-4-20250514
+#     video_fps: 1.0          # frame extraction via ffmpeg when native video is unavailable
+#     allow_web_search: false
+#
+#   open_weight:
+#     provider: gateway       # LiteLLM or OpenRouter gateway
+#     model: openrouter/qwen/qwen2.5-vl-72b-instruct
+#     video_fps: 1.0
+#     allow_web_search: false
