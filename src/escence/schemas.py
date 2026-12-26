@@ -17,10 +17,16 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def today_utc() -> date:
+    """Return today's date in UTC."""
+    return utc_now().date()
+
+
 class ItemStatus(StrEnum):
     PRESENT = "PRESENT"
     UNSEEN = "UNSEEN"
     CONSUMED = "CONSUMED"
+    WASTED = "WASTED"
 
 
 class ScanTier(StrEnum):
@@ -40,13 +46,28 @@ class InventoryItem(_EscenceModel):
 
     id: str = Field(..., min_length=1, description="Deterministic ID, e.g. veg_tomato_01")
     name: str = Field(..., min_length=1)
-    category: str | None = None
-    location: str | None = None
+    category: str | None = Field(
+        default=None, description="e.g. vegetable in V1; cosmetics, electronics, or book later"
+    )
+    location: str | None = Field(
+        default=None, description="Where the item was last seen, e.g. crisper, top_shelf, counter"
+    )
+    storage_tip: str | None = Field(
+        default=None, description="Recommended storage, e.g. fridge, outside_dry, outside_wet"
+    )
     quantity_note: str | None = None
     status: ItemStatus = ItemStatus.PRESENT
     missed_scans: int = Field(default=0, ge=0)
     last_seen_scan_id: str | None = None
-    expires_at: date | None = Field(default=None, description="Optional ISO date (YYYY-MM-DD)")
+    bought_at: date = Field(
+        default_factory=today_utc, description="Date the expiry clock starts (defaults to today)"
+    )
+    expires_at: date | None = Field(
+        default=None, description="Target expiry/use-by date (preset window or label date)"
+    )
+    resolved_at: date | None = Field(
+        default=None, description="Date marked CONSUMED or WASTED"
+    )
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -64,6 +85,8 @@ class InventoryItem(_EscenceModel):
             data["location"] = self.location
         if self.quantity_note:
             data["quantity_note"] = self.quantity_note
+        if self.expires_at:
+            data["expires_at"] = self.expires_at.isoformat()
         return data
 
 
@@ -80,6 +103,9 @@ class ObservedItem(_EscenceModel):
     seen: bool = True
     empty_spot: bool = False
     narrated_finished: bool = False
+    observed_expires_at: date | None = Field(
+        default=None, description="Visible use-by/sell-by date read from packaging, if any"
+    )
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     notes: str | None = None
 

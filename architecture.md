@@ -1,49 +1,54 @@
-# Escence — Architecture
+# Architecture
 
-## North Star
-Escence is a multi-model video inventory & expiry tracker (eventually an iPhone app for personal use and friends, plus a public GitHub portfolio project). Long-term goals include cloud hosting, push reminders, multi-category tracking (groceries, cosmetics, electronics, etc.), barcode lookup, and dynamic routing across proprietary and open-weight models.
+Escence tracks item inventory, storage recommendations, and expiry dates from short video pans with optional voice narration.
 
-## V1 Scope (What We're Building First)
-A lean, local-first Python backend + CLI eval harness on Mac mini:
-1. Take a short fridge video pan (+ optional narration) and current item list from SQLite.
-2. Send it to a configurable AI model (Elorian Glimpse, Gemini, Claude, OpenAI, or open-weight via LiteLLM/OpenRouter).
-3. Save the untouched `raw_response.json` beside the video (`scan_id`) for **$0 offline replay**.
-4. Run simple deterministic diff rules (plain Python, no separate service) to update SQLite.
+## Scope
+
+Initial scope (v1):
+
+- **Category:** vegetables and groceries.
+- **Input:** short `.mp4` video pan (optional audio track) sent to a video-capable model adapter (`gemini` or `glimpse`).
+- **Expiry estimation:** shelf-life presets and storage tips (`fridge`, `outside_dry`, `outside_wet`), overridden when a visible use-by or sell-by date is detected in the video.
+- **State tracking:** pass the current compact item list with each new video and apply deterministic state rules in Python.
+- **Outcomes:** record `CONSUMED` or `WASTED` with dates, and produce a daily summary of `UNSEEN` and soon-to-expire items.
+- **Evaluation:** persist raw model JSON for offline replay and log provider telemetry (`usage_log`) to compare latency, token usage, cost, and accuracy across models.
+
+Out of scope for v1 (schema fields remain compatible):
+
+- Barcode scanning, receipt OCR, and reorder APIs.
+- Non-grocery categories (cosmetics, electronics, returnable items).
+- Nutrition targets, habit analysis, and spending reports.
+- Scheduled push notifications and recipe link lookup.
+- Native mobile client.
 
 ## Stack
-- **Language:** Python 3.12+ managed with `uv`
-- **API & Schemas:** FastAPI + Pydantic v2
-- **Database:** Built-in `sqlite3` (no SQLAlchemy/ORM in V1)
-- **Model Routing:** `config.yaml` mapping `routine` / `thorough` / `reanalyze` tiers to provider adapters
-- **Media:** `ffmpeg` (for frame extraction if a model lacks native video)
-- **Testing & Lint:** `pytest` (offline replay tests) + `ruff`
-- **Future Cloud / iOS Path:** Supabase (Postgres), Cloudflare R2, Fly.io/Railway, Langfuse/Helicone, and SwiftUI/Expo iOS client.
 
-## Core Rules
-- **State passing, not two videos:** Send the new video + compact `inventory_items` JSON (deterministic IDs like `veg_tomato_01`).
-- **Conservative occlusion (just `if` statements in `diff_engine.py`):**
-  - Seen → `PRESENT` (reset `missed_scans = 0`)
-  - 1st miss → `UNSEEN` (ask in Morning Check)
-  - 2nd consecutive miss, empty spot, or narrated finish → `CONSUMED`
-- **Soft audio degradation:** Missing/failed transcription logs a warning; it never fails the scan.
-- **No unneeded web search:** Disable search tools by default on routine scans (`tools: []` on Glimpse).
-- **Log every run:** Store `provider`, `model`, `latency_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens`, `video_fps_effective`, `frames_processed`, `estimated_cost_usd`, and `warnings` in `usage_log`.
+- **Runtime:** Python 3.12+, managed with `uv`.
+- **Models and config:** Pydantic v2 and PyYAML (`config.yaml`).
+- **Storage:** stdlib `sqlite3` (no ORM in v1).
+- **API (Phase 2):** FastAPI.
+- **Media:** `ffmpeg` (used only for frame extraction when a model lacks native video input).
+- **Tests and lint:** `pytest` and `ruff`.
+- **Deployment target:** local filesystem and SQLite first; hosted target is Postgres (Supabase), object storage (Cloudflare R2), API hosting (Fly.io or Railway), and LLM telemetry (Langfuse or Helicone).
 
-## Repo Layout
-```text
-escence/
-├── ARCHITECTURE.md
-├── PLAN.md
-├── config.yaml          # Model tier routing (switch providers here)
-├── .env.example
-├── pyproject.toml
-├── src/escence/
-│   ├── schemas.py       # ScanRequest, ScanResult, UsageLog
-│   ├── db.py            # Plain sqlite3 wrapper + schema.sql
-│   ├── diff_engine.py   # Deterministic state & occlusion rules
-│   ├── adapters/        # base.py, glimpse.py, gemini.py, gateway.py
-│   ├── worker.py        # Orchestrates scan -> save raw JSON -> diff -> DB
-│   ├── eval_cli.py      # CLI scan, replay, and benchmark table
-│   └── api.py           # FastAPI endpoints (Phase 2)
-├── samples/             # Anonymized raw_response.json fixtures ($0 demo mode)
-└── tests/
+## Design Rules
+
+1. **State passing:** send one video plus a compact JSON list of existing items (deterministic IDs such as `veg_tomato_01`, no DB timestamps).
+2. **Conservative occlusion** (implemented in `diff_engine.py`, not in the model prompt):
+   - Seen -> `PRESENT` (reset `missed_scans = 0`).
+   - First miss -> `UNSEEN`.
+   - Second consecutive miss, empty spot, or narrated finish -> `CONSUMED`.
+   - Explicit user action can set `CONSUMED` or `WASTED` with `resolved_at`.
+3. **Expiry dates:** use `observed_expires_at` when a label date is detected; otherwise compute `bought_at + preset_shelf_life_days`.
+4. **Audio degradation:** missing or failed transcription records a warning and does not fail the scan.
+5. **Tooling defaults:** web search tools are disabled on routine scans (`tools: []` on Glimpse).
+6. **Telemetry:** every live run inserts a row in `usage_log` with `provider`, `model`, `latency_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens`, `video_fps_effective`, `frames_processed`, `estimated_cost_usd`, and `warnings`.
+
+## Layers
+
+- **Models (`src/escence/schemas.py`):** Pydantic v2 contracts shared across adapters, transition logic, and storage.
+- **Storage (`src/escence/schema.sql`, `src/escence/db.py`):** Plain `sqlite3` persistence behind thin functions returning Pydantic models. Swapping to Postgres later touches only this layer.
+- **Config (`config.yaml`, `src/escence/config.py`):** Maps `routine`, `thorough`, and `reanalyze` tiers to provider adapters and sets local paths.
+- **Presets (`src/escence/presets.py`):** Shelf-life windows and storage tips for common vegetables, used when no label date is visible.
+- **Provider adapters (`src/escence/adapters/`):** Thin wrappers per model provider (Gemini first, then Elorian Glimpse) returning normalized `ScanResult`, raw JSON, and `UsageLog`.
+- **Transition logic and orchestration (planned):** Deterministic Python rules (`PRESENT` / `UNSEEN` / `CONSUMED` / `WASTED`), offline replay from `raw_response.json`, CLI runner, and FastAPI layer.

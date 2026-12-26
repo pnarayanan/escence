@@ -1,24 +1,25 @@
----
+# Plan
 
-### `~/ws/escence/PLAN.md`
+## Phase 1: Core Pipeline (Local)
 
-```markdown
-# Escence — Milestone Plan
+- [x] **M1.1 Schema and storage:** `uv` project, `config.yaml`, `.env.example`, Pydantic `schemas.py`, SQLite `schema.sql` and `db.py` (`scans`, `inventory_items`, `usage_log`), `README.md`, and offline `test_db.py`.
+- [ ] **M1.2 First live scan and presets:** add `presets.py` (vegetable shelf-life windows and storage tips), `adapters/base.py`, first provider adapter (`gemini.py` or `glimpse.py`), and `worker.py`. Run one `.mp4` scan and persist `raw_response.json`.
+- [ ] **M1.3 Diff engine, replay, and CLI:** add `diff_engine.py` (state, occlusion, and expiry rules), 2 to 3 anonymized JSON fixtures in `samples/`, `eval_cli.py`, and offline replay tests (`uv run pytest`).
+- [ ] **M1.4 Multi-provider evaluation:** add a second adapter (`glimpse.py` or `gemini.py`). Run 5 to 10 clips comparing tiers, `auto` vs. fixed `video_fps`, latency, token counts, cost, and warnings.
 
-## Phase 1: Core Loop & CLI Eval Harness (Weekend MVP — Mac mini)
-- [ ] **M1.1 Repo & DB:** Init `uv` project, `config.yaml`, `.env.example`, `schemas.py`, and plain `sqlite3` `db.py` (`inventory_items`, `scans`, `usage_log`).
-- [ ] **M1.2 First Live Scan:** Build `adapters/base.py` + first adapter (`glimpse.py` or `gemini.py`) and `worker.py`. Run one `.mp4` scan and save `raw_response.json` to disk.
-- [ ] **M1.3 Replay & Tests:** Build `diff_engine.py` + offline replay command. Commit 2–3 anonymized JSON fixtures in `samples/` and verify rules with `uv run pytest` (zero API keys needed).
-- [ ] **M1.4 Multi-Model Eval:** Add a second provider (`gemini.py` or LiteLLM/OpenRouter gateway). Run 5–10 clips comparing tiers, `auto` vs fixed `video_fps`, tokens, latency, and warnings.
+## Phase 2: Local API and Web UI
 
-## Phase 2: Local API & Minimal Web UI
-- [ ] **M2.1 FastAPI Routes:** `POST /scans`, `GET /inventory`, `POST /inventory/{item_id}/resolve`, `GET /usage`.
-- [ ] **M2.2 Simple 3-Screen UI:** Scan upload, Inventory list, Morning Check (`UNSEEN` items with Still Here / Finished / Re-analyze).
+- [ ] **M2.1 FastAPI endpoints:** `POST /scans`, `GET /inventory`, `GET /digest`, `POST /inventory/{item_id}/resolve` (`CONSUMED` or `WASTED` with date), and `GET /usage`.
+- [ ] **M2.2 Minimal web UI:** scan upload, expiring items list with storage tips, and daily check for `UNSEEN` items (`Still here`, `Consumed`, `Wasted`).
 
-## Phase 3: Cloud & Portfolio Polish
-- [ ] Move DB to Supabase, artifacts to Cloudflare R2, API to Fly.io/Railway, telemetry to Langfuse/Helicone.
-- [ ] Add GitHub Actions CI (`ruff` + `pytest`) and publish benchmark table in `README.md`.
+## Phase 3: Hosted Service and CI
 
-## Phase 4: iPhone App & North Star
-- [ ] Build iOS client (SwiftUI or Expo) against the hosted FastAPI endpoints.
-- [ ] Add barcode lookup, categories, expiry presets, notifications, and per-user auth.
+- [ ] Move database to Postgres (Supabase), scan artifacts to R2, API to Fly.io or Railway, and telemetry to Langfuse or Helicone.
+- [ ] Add GitHub Actions CI (`ruff` and `pytest`) and record provider benchmark results in `README.md`.
+
+## Phase 4: Later Expansion
+
+- [ ] Barcode lookup, receipt OCR, and reorder integrations.
+- [ ] Additional item categories (cosmetics, electronics, returnable items).
+- [ ] Habit analysis, nutrition-based suggestions, reports, scheduled notifications, and preparation links.
+- [ ] Native iOS client against the hosted FastAPI endpoints.

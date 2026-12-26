@@ -16,8 +16,9 @@ build/
 .env.*
 !.env.example
 
-# Local data & databases
+# Local data, notes & databases
 data/
+notes/
 *.db
 *.db-shm
 *.db-wal
