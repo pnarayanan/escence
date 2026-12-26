@@ -24,31 +24,31 @@ tiers:
     video_fps: auto
     allow_web_search: false
 
-# Switchable fallback / comparison providers (used in M1.4 multi-model eval):
-# fallbacks:
-#   glimpse_routine:
-#     provider: glimpse
-#     model: glimpse
-#     base_url: https://api.elorian.ai/v1
-#     reasoning_effort: high
-#     video_fps: auto
-#     allow_web_search: false # adapter maps this to tools: [] on Glimpse
-#
-#   glimpse_thorough:
-#     provider: glimpse
-#     model: glimpse
-#     base_url: https://api.elorian.ai/v1
-#     reasoning_effort: xhigh
-#     video_fps: auto
-#     allow_web_search: false
-#
-#   glimpse_reanalyze:
-#     provider: glimpse
-#     model: glimpse
-#     base_url: https://api.elorian.ai/v1
-#     reasoning_effort: max
-#     video_fps: auto
-#     allow_web_search: false
+# Comparison / fallback providers (select with --provider glimpse in CLI):
+fallbacks:
+  glimpse_routine:
+    provider: glimpse
+    model: glimpse
+    base_url: https://api.elorian.ai/v1
+    reasoning_effort: high
+    video_fps: auto
+    allow_web_search: false # adapter maps this to tools: [] on Glimpse
+
+  glimpse_thorough:
+    provider: glimpse
+    model: glimpse
+    base_url: https://api.elorian.ai/v1
+    reasoning_effort: xhigh
+    video_fps: auto
+    allow_web_search: false
+
+  glimpse_reanalyze:
+    provider: glimpse
+    model: glimpse
+    base_url: https://api.elorian.ai/v1
+    reasoning_effort: max
+    video_fps: auto
+    allow_web_search: false
 #
 #   anthropic:
 #     provider: anthropic

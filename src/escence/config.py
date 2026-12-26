@@ -33,6 +33,7 @@ class AppConfig(BaseModel):
 
     storage: StorageConfig = Field(default_factory=StorageConfig)
     tiers: dict[ScanTier, TierConfig]
+    fallbacks: dict[str, TierConfig] = Field(default_factory=dict)
 
 
 def load_dotenv(env_path: str | Path = ".env") -> None:

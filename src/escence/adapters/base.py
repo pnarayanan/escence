@@ -27,7 +27,30 @@ class ScanAdapter(Protocol):
         ...
 
 
-def build_scan_prompt(request: ScanRequest) -> str:
+_JSON_SCHEMA_HINT = """Expected JSON shape (respond with JSON only, no extra prose):
+{
+  "observations": [
+    {
+      "item_id": null,
+      "name": "string",
+      "category": "string or null",
+      "location": "string or null",
+      "quantity_note": "string or null",
+      "seen": true,
+      "empty_spot": false,
+      "narrated_finished": false,
+      "observed_expires_at": "YYYY-MM-DD or null",
+      "confidence": 0.9,
+      "notes": "string or null"
+    }
+  ],
+  "transcript": "string or null",
+  "audio_available": true,
+  "warnings": []
+}"""
+
+
+def build_scan_prompt(request: ScanRequest, *, include_json_schema: bool = False) -> str:
     """Build a compact prompt passing current inventory state without DB timestamps."""
     compact_items = [item.to_prompt_dict() for item in request.inventory_items]
     lines = [
@@ -37,6 +60,7 @@ def build_scan_prompt(request: ScanRequest) -> str:
             "Match items already in existing_inventory_json by their exact `id`; "
             "leave `item_id` null for new items."
         ),
+        "Include item counts and container sizes in `quantity_note` (e.g., '2 x half gallon').",
         "Set `observed_expires_at` (YYYY-MM-DD) only if a use-by or sell-by date is legible.",
         "Set `empty_spot: true` only when an existing item's spot is visibly empty.",
         "Set `narrated_finished: true` only if speech or notes say the item is finished.",
@@ -48,4 +72,6 @@ def build_scan_prompt(request: ScanRequest) -> str:
     ]
     if request.narration_notes:
         lines.append(f"narration_notes: {request.narration_notes}")
+    if include_json_schema:
+        lines.extend(["", _JSON_SCHEMA_HINT])
     return "\n".join(lines)

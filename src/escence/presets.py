@@ -1,4 +1,4 @@
-"""Default shelf-life windows and storage tips for common vegetables (v1)."""
+"""Default shelf-life windows and storage tips for common produce (v1)."""
 
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -11,7 +11,8 @@ class ProducePreset:
 
 
 # Baseline estimates when no visible use-by or sell-by date is detected.
-VEG_PRESETS: dict[str, ProducePreset] = {
+PRODUCE_PRESETS: dict[str, ProducePreset] = {
+    # Vegetables
     "tomato": ProducePreset(14, "outside_dry"),
     "onion": ProducePreset(30, "outside_dry"),
     "potato": ProducePreset(30, "outside_dry"),
@@ -30,15 +31,28 @@ VEG_PRESETS: dict[str, ProducePreset] = {
     "lemon": ProducePreset(21, "fridge"),
     "lime": ProducePreset(21, "fridge"),
     "ginger": ProducePreset(21, "fridge"),
+    # Fruit
+    "banana": ProducePreset(7, "outside_dry"),
+    "apple": ProducePreset(28, "fridge"),
+    "orange": ProducePreset(21, "fridge"),
+    "pear": ProducePreset(7, "outside_dry"),
+    "mango": ProducePreset(5, "outside_dry"),
+    "grape": ProducePreset(7, "fridge"),
+    "strawberry": ProducePreset(4, "fridge"),
+    "blueberry": ProducePreset(7, "fridge"),
+    # Dairy & eggs
+    "milk": ProducePreset(7, "fridge"),
+    "yogurt": ProducePreset(14, "fridge"),
+    "egg": ProducePreset(28, "fridge"),
 }
 
 
 def lookup_preset(name: str) -> ProducePreset | None:
-    """Match an item name against VEG_PRESETS (exact or substring, singular-friendly)."""
+    """Match an item name against PRODUCE_PRESETS (exact or substring, singular-friendly)."""
     normalized = " ".join(name.lower().split())
-    if normalized in VEG_PRESETS:
-        return VEG_PRESETS[normalized]
-    for key, preset in VEG_PRESETS.items():
+    if normalized in PRODUCE_PRESETS:
+        return PRODUCE_PRESETS[normalized]
+    for key, preset in PRODUCE_PRESETS.items():
         if key in normalized:
             return preset
     return None

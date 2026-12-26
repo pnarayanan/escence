@@ -5,11 +5,13 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from escence import db
 from escence.adapters.gemini import GeminiAdapter
-from escence.cli import run_single_scan
+from escence.adapters.glimpse import GlimpseAdapter
+from escence.cli import _resolve_tier_config, run_single_scan
 from escence.config import TierConfig, load_config, load_dotenv
 from escence.presets import estimate_expiry, lookup_preset
 from escence.schemas import ScanRequest, ScanStatus, ScanTier
@@ -75,6 +77,16 @@ def test_presets_and_label_override() -> None:
     assert expires_override == label_date
     assert tip_override == "fridge"
 
+    banana_expires, banana_tip = estimate_expiry("Bananas", bought)
+    assert banana_expires == date(2027, 1, 1)
+    assert banana_tip == "outside_dry"
+
+    egg_expires, egg_tip = estimate_expiry("Eggs", bought)
+    assert egg_expires == date(2027, 1, 22)
+    assert egg_tip == "fridge"
+    assert lookup_preset("Organic Whole Milk") is not None
+    assert lookup_preset("Whole Milk Yogurt") is not None
+
     assert estimate_expiry("Dragonfruit", bought) == (None, None)
 
 
@@ -138,7 +150,17 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
 
     fake = _FakeGeminiClient(
         {
-            "observations": [{"item_id": None, "name": "Spinach", "seen": True}],
+            "observations": [
+                {
+                    "item_id": None,
+                    "name": "Spinach",
+                    "location": "crisper",
+                    "quantity_note": "1 bag",
+                    "confidence": 0.92,
+                    "notes": "fresh bag",
+                    "seen": True,
+                }
+            ],
             "transcript": "Bought fresh spinach.",
             "audio_available": True,
             "warnings": [],
@@ -169,3 +191,86 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
     stdout = capsys.readouterr().out
     assert "Spinach" in stdout
     assert "storage=fridge" in stdout
+    assert "location=crisper" in stdout
+    assert "qty=1 bag" in stdout
+    assert "conf=0.92" in stdout
+    assert "notes=fresh bag" in stdout
+
+
+def test_glimpse_adapter_uploads_polls_disables_tools_and_parses_fenced_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = tmp_path / "fridge.mov"
+    video.write_bytes(b"fake-mov")
+    monkeypatch.setenv("ELORIAN_API_KEY", "test-key")
+    monkeypatch.setenv("ELORIAN_BASE_URL", "https://api.elorian.ai/v1")
+
+    poll_count = 0
+    captured_chat_body: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal poll_count, captured_chat_body
+        assert request.headers["Authorization"] == "Bearer test-key"
+        if request.method == "POST" and request.url.path == "/v1/files":
+            return httpx.Response(200, json={"id": "file_42", "status": "processing"})
+        if request.method == "GET" and request.url.path == "/v1/files/file_42":
+            poll_count += 1
+            return httpx.Response(200, json={"id": "file_42", "status": "ready"})
+        if request.method == "POST" and request.url.path == "/v1/chat/completions":
+            captured_chat_body = json.loads(request.content.decode("utf-8"))
+            content = (
+                "```json\n"
+                + json.dumps(
+                    {
+                        "observations": [
+                            {
+                                "item_id": None,
+                                "name": "Eggs",
+                                "location": "middle shelf",
+                                "quantity_note": "1 dozen",
+                                "seen": True,
+                                "observed_expires_at": "2027-01-09",
+                            }
+                        ],
+                        "transcript": None,
+                        "audio_available": False,
+                        "warnings": [],
+                    }
+                )
+                + "\n```"
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "id": "chat_1",
+                    "choices": [{"message": {"content": content}}],
+                    "usage": {
+                        "prompt_tokens": 700,
+                        "completion_tokens": 220,
+                        "completion_tokens_details": {"reasoning_tokens": 90},
+                    },
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport) as http_client:
+        adapter = GlimpseAdapter(http_client=http_client, poll_seconds=0.0)
+        cfg = load_config(Path(__file__).resolve().parent.parent / "config.yaml")
+        tier_cfg = _resolve_tier_config(cfg.tiers, cfg.fallbacks, ScanTier.ROUTINE, "glimpse")
+        req = ScanRequest(scan_id="scan_glimpse", video_path=str(video), tier=ScanTier.ROUTINE)
+        out = adapter.run_scan(req, tier_cfg)
+
+    assert poll_count == 1
+    assert captured_chat_body["model"] == "glimpse"
+    assert captured_chat_body["tools"] == []
+    assert captured_chat_body["reasoning_effort"] == "high"
+    assert captured_chat_body["video_fps"] == "auto"
+    assert captured_chat_body["messages"][0]["content"][1]["video_url"]["url"] == "file://file_42"
+    assert out.result.observations[0].name == "Eggs"
+    assert out.result.observations[0].observed_expires_at == date(2027, 1, 9)
+    assert "audio_unavailable" in out.result.warnings
+    assert out.usage.provider == "glimpse"
+    assert out.usage.input_tokens == 700
+    assert out.usage.output_tokens == 220
+    assert out.usage.reasoning_tokens == 90
