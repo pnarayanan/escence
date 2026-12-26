@@ -1,0 +1,138 @@
+"""Pydantic v2 data models for Escence scans, inventory state, and usage logging."""
+
+from datetime import UTC, date, datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class _EscenceModel(BaseModel):
+    """Shared base model with consistent whitespace stripping."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+def utc_now() -> datetime:
+    """Return the current UTC timestamp."""
+    return datetime.now(UTC)
+
+
+class ItemStatus(StrEnum):
+    PRESENT = "PRESENT"
+    UNSEEN = "UNSEEN"
+    CONSUMED = "CONSUMED"
+
+
+class ScanTier(StrEnum):
+    ROUTINE = "routine"
+    THOROUGH = "thorough"
+    REANALYZE = "reanalyze"
+
+
+class ScanStatus(StrEnum):
+    PENDING = "PENDING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class InventoryItem(_EscenceModel):
+    """Tracked inventory item persisted in SQLite."""
+
+    id: str = Field(..., min_length=1, description="Deterministic ID, e.g. veg_tomato_01")
+    name: str = Field(..., min_length=1)
+    category: str | None = None
+    location: str | None = None
+    quantity_note: str | None = None
+    status: ItemStatus = ItemStatus.PRESENT
+    missed_scans: int = Field(default=0, ge=0)
+    last_seen_scan_id: str | None = None
+    expires_at: date | None = Field(default=None, description="Optional ISO date (YYYY-MM-DD)")
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    def to_prompt_dict(self) -> dict[str, str | int]:
+        """Compact representation sent alongside a scan video (no DB timestamps)."""
+        data: dict[str, str | int] = {
+            "id": self.id,
+            "name": self.name,
+            "status": self.status.value,
+            "missed_scans": self.missed_scans,
+        }
+        if self.category:
+            data["category"] = self.category
+        if self.location:
+            data["location"] = self.location
+        if self.quantity_note:
+            data["quantity_note"] = self.quantity_note
+        return data
+
+
+class ObservedItem(_EscenceModel):
+    """Single item observation extracted by a model during a scan."""
+
+    item_id: str | None = Field(
+        default=None, description="Existing inventory ID if matched, otherwise None for a new item"
+    )
+    name: str = Field(..., min_length=1)
+    category: str | None = None
+    location: str | None = None
+    quantity_note: str | None = None
+    seen: bool = True
+    empty_spot: bool = False
+    narrated_finished: bool = False
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    notes: str | None = None
+
+
+class ScanRequest(_EscenceModel):
+    """Input passed to a provider adapter for a single video scan."""
+
+    scan_id: str = Field(..., min_length=1)
+    video_path: str = Field(..., min_length=1)
+    tier: ScanTier = ScanTier.ROUTINE
+    narration_notes: str | None = None
+    inventory_items: list[InventoryItem] = Field(default_factory=list)
+
+
+class ScanResult(_EscenceModel):
+    """Normalized output returned by a provider adapter (and consumed by diff_engine)."""
+
+    scan_id: str = Field(..., min_length=1)
+    observations: list[ObservedItem] = Field(default_factory=list)
+    transcript: str | None = None
+    audio_available: bool = True
+    warnings: list[str] = Field(default_factory=list)
+    raw_response_path: str | None = None
+
+
+class ScanRecord(_EscenceModel):
+    """Metadata row stored in the scans SQLite table."""
+
+    scan_id: str = Field(..., min_length=1)
+    video_path: str = Field(..., min_length=1)
+    raw_response_path: str | None = None
+    tier: ScanTier = ScanTier.ROUTINE
+    status: ScanStatus = ScanStatus.PENDING
+    transcript: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+    error: str | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class UsageLog(_EscenceModel):
+    """Per-run telemetry stored in usage_log (matches architecture.md core rules)."""
+
+    id: int | None = None
+    scan_id: str = Field(..., min_length=1)
+    tier: ScanTier
+    provider: str = Field(..., min_length=1)
+    model: str = Field(..., min_length=1)
+    latency_ms: int = Field(ge=0)
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    reasoning_tokens: int = Field(default=0, ge=0)
+    video_fps_effective: float | None = Field(default=None, gt=0)
+    frames_processed: int | None = Field(default=None, ge=0)
+    estimated_cost_usd: float | None = Field(default=None, ge=0)
+    warnings: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=utc_now)
