@@ -1,8 +1,8 @@
 # Escence
 
-A video-first inventory and expiry tracker for groceries.
+A short-video inventory and expiry tracker for everyday items.
 
-Point a short video pan at a fridge, shelf, or kitchen counter. Escence uses a video-capable model to notice what is there, then keeps item history with explicit Python rules: what was seen, what is running low, what was used, and what is likely to expire. The goal is a practical, inspectable local tool, not a black box that asks a model to remember your kitchen.
+Point a short video pan at a fridge, shelf, cabinet, or kitchen counter. Escence uses a video-capable model to notice what is there, then keeps item history with explicit Python rules: what was seen, what is running low, what was used, and what is likely to expire. The goal is a practical, inspectable local tool, not a black box that asks a model to remember your inventory.
 
 ## Design ideas
 
