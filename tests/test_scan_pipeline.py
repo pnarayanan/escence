@@ -1,7 +1,7 @@
 """Offline tests for config, presets, GeminiAdapter, and CLI scan flow."""
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,7 +14,7 @@ from escence.adapters.glimpse import GlimpseAdapter
 from escence.cli import _resolve_tier_config, run_single_scan
 from escence.config import TierConfig, load_config, load_dotenv
 from escence.presets import estimate_expiry, lookup_preset
-from escence.schemas import ScanRequest, ScanStatus, ScanTier
+from escence.schemas import ItemStatus, ScanRequest, ScanStatus, ScanTier, today_utc
 
 
 class _FakeGeminiClient:
@@ -154,6 +154,7 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
                 {
                     "item_id": None,
                     "name": "Spinach",
+                    "category": "vegetable",
                     "location": "crisper",
                     "quantity_note": "1 bag",
                     "confidence": 0.92,
@@ -181,10 +182,18 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
     try:
         scans = db.list_scans(conn)
         logs = db.list_usage_logs(conn)
+        items = db.list_items(conn)
         assert len(scans) == 1
         assert scans[0].status == ScanStatus.COMPLETED
         assert len(logs) == 1
         assert logs[0].input_tokens == 900
+        assert len(items) == 1
+        assert items[0].id == "veg_spinach_01"
+        assert items[0].status == ItemStatus.PRESENT
+        assert items[0].missed_scans == 0
+        assert items[0].last_seen_scan_id == scans[0].scan_id
+        assert items[0].expires_at == today_utc() + timedelta(days=5)
+        assert items[0].storage_tip == "fridge"
     finally:
         conn.close()
 
@@ -195,6 +204,79 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
     assert "qty=1 bag" in stdout
     assert "conf=0.92" in stdout
     assert "notes=fresh bag" in stdout
+    assert "veg_spinach_01 | Spinach | status=PRESENT" in stdout
+
+
+def test_cli_persists_item_state_transitions_across_scans(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    video = tmp_path / "fridge.mp4"
+    video.write_bytes(b"fake-mp4")
+    db_path = tmp_path / "escence.db"
+    scans_dir = tmp_path / "scans"
+    monkeypatch.setenv("ESCENCE_DB_PATH", str(db_path))
+    monkeypatch.setenv("ESCENCE_SCANS_DIR", str(scans_dir))
+
+    scan_ids = iter(["scan_test_01", "scan_test_02", "scan_test_03"])
+    monkeypatch.setattr("escence.cli._make_scan_id", lambda now=None: next(scan_ids))
+
+    payloads = iter(
+        [
+            {
+                "observations": [
+                    {
+                        "item_id": None,
+                        "name": "Spinach",
+                        "category": "vegetable",
+                        "seen": True,
+                    }
+                ],
+                "transcript": None,
+                "audio_available": True,
+                "warnings": [],
+            },
+            {
+                "observations": [],
+                "transcript": None,
+                "audio_available": True,
+                "warnings": [],
+            },
+            {
+                "observations": [],
+                "transcript": None,
+                "audio_available": True,
+                "warnings": [],
+            },
+        ]
+    )
+    config_path = str(Path(__file__).resolve().parent.parent / "config.yaml")
+
+    for _ in range(3):
+        fake = _FakeGeminiClient(next(payloads))
+        run_single_scan(
+            video,
+            config_path=config_path,
+            adapter=GeminiAdapter(client=fake, poll_seconds=0.0),
+        )
+
+    conn = db.connect(db_path)
+    try:
+        items = db.list_items(conn)
+        scans = db.list_scans(conn)
+        assert len(scans) == 3
+        assert len(items) == 1
+        assert items[0].id == "veg_spinach_01"
+        assert items[0].status == ItemStatus.CONSUMED
+        assert items[0].missed_scans == 2
+        assert items[0].resolved_at is not None
+    finally:
+        conn.close()
+
+    stdout = capsys.readouterr().out
+    assert "status=UNSEEN" in stdout
+    assert "status=CONSUMED" in stdout
 
 
 def test_glimpse_adapter_uploads_polls_disables_tools_and_parses_fenced_json(

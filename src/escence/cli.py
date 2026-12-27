@@ -10,6 +10,7 @@ from escence.adapters.base import ScanAdapter
 from escence.adapters.gemini import GeminiAdapter
 from escence.adapters.glimpse import GlimpseAdapter
 from escence.config import TierConfig, load_config, load_dotenv
+from escence.diff_engine import process_scan
 from escence.presets import estimate_expiry
 from escence.schemas import ScanRecord, ScanRequest, ScanStatus, ScanTier, today_utc
 
@@ -85,12 +86,13 @@ def run_single_scan(
     db.upsert_scan(conn, record)
 
     try:
+        current_items = db.list_items(conn)
         request = ScanRequest(
             scan_id=scan_id,
             video_path=str(video_path),
             tier=tier,
             narration_notes=note,
-            inventory_items=db.list_items(conn),
+            inventory_items=current_items,
         )
         print(
             f"[{scan_id}] Uploading and analyzing {video_path} "
@@ -109,6 +111,10 @@ def run_single_scan(
         )
         db.upsert_scan(conn, completed)
         db.add_usage_log(conn, output.usage)
+
+        updated_items = process_scan(current_items, output.result, scan_id)
+        for item in updated_items:
+            db.upsert_item(conn, item)
     except Exception as exc:
         failed = record.model_copy(update={"status": ScanStatus.FAILED, "error": str(exc)})
         db.upsert_scan(conn, failed)
@@ -149,6 +155,15 @@ def run_single_scan(
             flags.append("narrated_finished")
         flag_str = f" [{', '.join(flags)}]" if flags else ""
         print(f"- {' | '.join(parts)}{flag_str}")
+
+    print(f"\nInventory ({len(updated_items)} items):")
+    for item in updated_items:
+        expires = item.expires_at.isoformat() if item.expires_at else "unknown"
+        storage = item.storage_tip or "unknown"
+        print(
+            f"- {item.id} | {item.name} | status={item.status.value} | "
+            f"missed={item.missed_scans} | expires={expires} | storage={storage}"
+        )
 
     return raw_path
 
