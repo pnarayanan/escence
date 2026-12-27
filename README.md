@@ -18,18 +18,17 @@ Early working prototype (Phase 1). The tested path currently includes:
 
 - Gemini and Elorian Glimpse video adapters
 - Pydantic contracts, SQLite storage (`scans`, `inventory_items`, `usage_log`)
-- CLI scan runner that saves raw responses and usage telemetry
-- Shelf-life presets with label-date override
-- Offline unit tests and Ruff checks
+- CLI scan runner that persists inventory state, raw responses, and usage telemetry
+- Deterministic state transitions with shelf-life presets and label-date override
+- Offline replay fixtures and an evaluation CLI
+- Offline tests, Ruff checks, and GitHub Actions CI
 
 Still in progress:
 
-- Connecting `diff_engine` state transitions to scan persistence
-- Offline replay fixtures and evaluation CLI
-- Multi-provider comparison runs
+- Multi-provider comparison runs across a small set of clips
 - FastAPI layer and minimal web UI (Phase 2)
 
-The diagram below shows the intended local flow. The state-transition rules are implemented and tested separately, but the persistence and replay wiring is not yet complete.
+State transitions are applied after each scan and persisted locally; replay runs the same diff path from saved raw responses without a provider call.
 
 ```mermaid
 flowchart LR
@@ -54,9 +53,10 @@ cd escence
 uv sync
 uv run ruff check .
 uv run pytest -v
+uv run python -m escence.eval_cli
 ```
 
-Offline tests require no API keys. For live scans, copy `.env.example` to `.env` and fill in the provider key(s).
+Offline tests and replay require no API keys. For live scans, copy `.env.example` to `.env` and fill in the provider key(s).
 
 ### Live scan
 
@@ -85,11 +85,16 @@ Each run writes `data/scans/<scan_id>/raw_response.json`, records scan and usage
 | `src/escence/adapters/gemini.py` | Gemini video adapter |
 | `src/escence/adapters/glimpse.py` | Elorian Glimpse video adapter |
 | `src/escence/diff_engine.py` | Deterministic inventory state transition rules |
+| `src/escence/replay.py` | Offline parsing of saved provider responses |
+| `src/escence/eval_cli.py` | Fixture replay and evaluation CLI |
+| `samples/` | Anonymized scan fixtures for offline replay |
 | `config.yaml` | Tier routing, fallback providers, and local storage paths |
 | `.env.example` | Environment variable template (copy to `.env`) |
+| `.github/workflows/ci.yml` | GitHub Actions lint and test workflow |
 | `tests/test_db.py` | Schema and database helper tests |
 | `tests/test_scan_pipeline.py` | Adapter, preset, config, and CLI tests |
 | `tests/test_diff_engine.py` | State-transition and expiry rule tests |
+| `tests/test_eval_cli.py` | Replay parsing and fixture evaluation tests |
 | `architecture.md` | System design, constraints, and data model notes |
 | `plan.md` | Milestone checklist |
 

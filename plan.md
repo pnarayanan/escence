@@ -4,7 +4,7 @@
 
 - [x] **M1.1 Schema and storage:** `uv` project, `config.yaml`, `.env.example`, Pydantic `schemas.py`, SQLite `schema.sql` and `db.py` (`scans`, `inventory_items`, `usage_log`), `README.md`, and offline `test_db.py`.
 - [x] **M1.2 First live scan and presets:** add `presets.py` (produce shelf-life windows and storage tips), `adapters/base.py`, first provider adapter (`gemini.py`), and `cli.py`. Run one `.mp4`/`.mov` scan and persist `raw_response.json`.
-- [ ] **M1.3 Diff engine, replay, and CLI:** add `diff_engine.py` (state, occlusion, and expiry rules), 2 to 3 anonymized JSON fixtures in `samples/`, `eval_cli.py`, and offline replay tests (`uv run pytest`).
+- [x] **M1.3 Diff engine, replay, and CLI:** add `diff_engine.py` (state, occlusion, and expiry rules), wire it into scan persistence, 3 anonymized JSON fixtures in `samples/`, `eval_cli.py`, offline replay tests, and CI (`uv run pytest`).
 - [ ] **M1.4 Multi-provider evaluation:** add a second adapter (`glimpse.py` or `gemini.py`). Run 5 to 10 clips comparing tiers, `auto` vs. fixed `video_fps`, latency, token counts, cost, and warnings.
 
 ## Phase 2: Local API and Web UI
