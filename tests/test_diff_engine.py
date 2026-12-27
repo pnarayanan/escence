@@ -82,16 +82,33 @@ def test_new_item_gets_preset_expiry_and_existing_resolved_items_are_stable() ->
     resolved.resolved_at = date(2026, 12, 24)
 
     result = _result(
-        ObservedItem(name="Bananas", seen=True),
+        ObservedItem(name="Bananas", category="fruit", seen=True),
         ObservedItem(name="Ignored", seen=False),
     )
-    updated = process_scan([resolved], result, "scan_1")
+    updated = process_scan([resolved], result, "scan_1", today=date(2026, 12, 25))
 
     by_id = {item.id: item for item in updated}
     assert resolved.id in by_id
     assert by_id[resolved.id].status is ItemStatus.WASTED
     assert by_id[resolved.id].resolved_at == date(2026, 12, 24)
-    assert "new_bananas" in by_id
-    assert by_id["new_bananas"].status is ItemStatus.PRESENT
-    assert by_id["new_bananas"].storage_tip == "outside_dry"
-    assert "new_ignored" not in by_id
+    assert "fruit_banana_01" in by_id
+    assert by_id["fruit_banana_01"].status is ItemStatus.PRESENT
+    assert by_id["fruit_banana_01"].storage_tip == "outside_dry"
+    assert by_id["fruit_banana_01"].expires_at == date(2027, 1, 1)
+    assert "item_ignored_01" not in by_id
+
+
+def test_new_item_ids_are_deterministic_and_collision_safe() -> None:
+    result = _result(
+        ObservedItem(name="Tomatoes", category="vegetable", seen=True),
+        ObservedItem(name="Tomatoes", category="vegetable", seen=True),
+        ObservedItem(name="Bananas", category="produce / fruit", seen=True),
+    )
+
+    updated = process_scan([], result, "scan_1", today=date(2026, 12, 25))
+    ids = {item.id for item in updated}
+    assert ids == {"veg_tomato_01", "fruit_banana_01"}
+
+    second = _result(ObservedItem(name="Tomatoes", category="vegetable", seen=True))
+    updated = process_scan(updated, second, "scan_2", today=date(2026, 12, 27))
+    assert "veg_tomato_02" in {item.id for item in updated}
