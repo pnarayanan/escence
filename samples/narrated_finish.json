@@ -1,0 +1,56 @@
+{
+  "name": "narrated_finish",
+  "today": "2026-12-26",
+  "steps": [
+    {
+      "scan_id": "sample_finish_01",
+      "provider": "gemini",
+      "raw_response": {
+        "parsed": {
+          "observations": [
+            {
+              "item_id": null,
+              "name": "Tomatoes",
+              "category": "vegetable",
+              "location": "counter",
+              "quantity_note": "3",
+              "seen": true,
+              "empty_spot": false,
+              "narrated_finished": false,
+              "observed_expires_at": null,
+              "confidence": 0.9,
+              "notes": null
+            }
+          ],
+          "transcript": null,
+          "audio_available": true,
+          "warnings": []
+        }
+      }
+    },
+    {
+      "scan_id": "sample_finish_02",
+      "provider": "glimpse",
+      "raw_response": {
+        "choices": [
+          {
+            "message": {
+              "content": "```json\n{\"observations\": [{\"item_id\": \"veg_tomato_01\", \"name\": \"Tomatoes\", \"seen\": false, \"empty_spot\": false, \"narrated_finished\": true}], \"transcript\": \"Finished the tomatoes.\", \"audio_available\": true, \"warnings\": []}\n```"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "expected_final_items": [
+    {
+      "id": "veg_tomato_01",
+      "name": "Tomatoes",
+      "status": "CONSUMED",
+      "missed_scans": 1,
+      "storage_tip": "outside_dry",
+      "expires_at": "2027-01-09",
+      "resolved_at": "2026-12-26"
+    }
+  ]
+}

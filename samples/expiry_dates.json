@@ -1,0 +1,78 @@
+{
+  "name": "expiry_dates",
+  "today": "2026-12-25",
+  "steps": [
+    {
+      "scan_id": "sample_expiry_01",
+      "provider": "gemini",
+      "raw_response": {
+        "parsed": {
+          "observations": [
+            {
+              "item_id": null,
+              "name": "Spinach",
+              "category": "vegetable",
+              "location": "crisper",
+              "quantity_note": "1 bag",
+              "seen": true,
+              "empty_spot": false,
+              "narrated_finished": false,
+              "observed_expires_at": "2026-12-29",
+              "confidence": 0.94,
+              "notes": "label date visible"
+            },
+            {
+              "item_id": null,
+              "name": "Eggs",
+              "category": "dairy",
+              "location": "middle shelf",
+              "quantity_note": "1 dozen",
+              "seen": true,
+              "empty_spot": false,
+              "narrated_finished": false,
+              "observed_expires_at": null,
+              "confidence": 0.91,
+              "notes": null
+            },
+            {
+              "item_id": null,
+              "name": "Dragonfruit",
+              "category": "fruit",
+              "location": "counter",
+              "quantity_note": "1",
+              "seen": true,
+              "empty_spot": false,
+              "narrated_finished": false,
+              "observed_expires_at": null,
+              "confidence": 0.8,
+              "notes": "no preset for this item"
+            }
+          ],
+          "transcript": null,
+          "audio_available": true,
+          "warnings": []
+        }
+      }
+    }
+  ],
+  "expected_final_items": [
+    {
+      "id": "veg_spinach_01",
+      "status": "PRESENT",
+      "storage_tip": "fridge",
+      "expires_at": "2026-12-29"
+    },
+    {
+      "id": "dairy_egg_01",
+      "status": "PRESENT",
+      "storage_tip": "fridge",
+      "expires_at": "2027-01-22"
+    },
+    {
+      "id": "fruit_dragonfruit_01",
+      "status": "PRESENT",
+      "storage_tip": null,
+      "expires_at": null
+    }
+  ]
+}
