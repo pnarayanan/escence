@@ -11,7 +11,8 @@ import pytest
 from escence import db
 from escence.adapters.gemini import GeminiAdapter
 from escence.adapters.glimpse import GlimpseAdapter
-from escence.cli import _resolve_tier_config, run_single_scan
+from escence.adapters.registry import resolve_tier_config
+from escence.cli import run_single_scan
 from escence.config import TierConfig, load_config, load_dotenv
 from escence.presets import estimate_expiry, lookup_preset
 from escence.schemas import ItemStatus, ScanRequest, ScanStatus, ScanTier, today_utc
@@ -339,7 +340,7 @@ def test_glimpse_adapter_uploads_polls_disables_tools_and_parses_fenced_json(
     with httpx.Client(transport=transport) as http_client:
         adapter = GlimpseAdapter(http_client=http_client, poll_seconds=0.0)
         cfg = load_config(Path(__file__).resolve().parent.parent / "config.yaml")
-        tier_cfg = _resolve_tier_config(cfg.tiers, cfg.fallbacks, ScanTier.ROUTINE, "glimpse")
+        tier_cfg = resolve_tier_config(cfg.tiers, cfg.fallbacks, ScanTier.ROUTINE, "glimpse")
         req = ScanRequest(scan_id="scan_glimpse", video_path=str(video), tier=ScanTier.ROUTINE)
         out = adapter.run_scan(req, tier_cfg)
 

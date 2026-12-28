@@ -7,9 +7,8 @@ from pathlib import Path
 
 from escence import db
 from escence.adapters.base import ScanAdapter
-from escence.adapters.gemini import GeminiAdapter
-from escence.adapters.glimpse import GlimpseAdapter
-from escence.config import TierConfig, load_config, load_dotenv
+from escence.adapters.registry import build_adapter, resolve_tier_config
+from escence.config import load_config, load_dotenv
 from escence.diff_engine import process_scan
 from escence.presets import estimate_expiry
 from escence.schemas import ScanRecord, ScanRequest, ScanStatus, ScanTier, today_utc
@@ -28,34 +27,6 @@ def _save_raw_json(scans_dir: Path, scan_id: str, raw_response: dict) -> Path:
     return out_path
 
 
-def _resolve_tier_config(
-    tiers: dict[ScanTier, TierConfig],
-    fallbacks: dict[str, TierConfig],
-    tier: ScanTier,
-    provider_override: str | None,
-) -> TierConfig:
-    if provider_override is None:
-        return tiers[tier]
-    tier_cfg = tiers[tier]
-    if tier_cfg.provider == provider_override:
-        return tier_cfg
-    fallback_key = f"{provider_override}_{tier.value}"
-    if fallback_key in fallbacks:
-        return fallbacks[fallback_key]
-    raise ValueError(
-        f"No config found for provider '{provider_override}' and tier '{tier.value}' "
-        f"(expected 'fallbacks.{fallback_key}' in config.yaml)."
-    )
-
-
-def _build_adapter(provider: str) -> ScanAdapter:
-    if provider == "gemini":
-        return GeminiAdapter()
-    if provider == "glimpse":
-        return GlimpseAdapter()
-    raise ValueError(f"Unsupported provider '{provider}'. Expected 'gemini' or 'glimpse'.")
-
-
 def run_single_scan(
     video_path: Path,
     *,
@@ -71,8 +42,8 @@ def run_single_scan(
 
     load_dotenv()
     cfg = load_config(config_path)
-    tier_cfg = _resolve_tier_config(cfg.tiers, cfg.fallbacks, tier, provider)
-    active_adapter = adapter or _build_adapter(tier_cfg.provider)
+    tier_cfg = resolve_tier_config(cfg.tiers, cfg.fallbacks, tier, provider)
+    active_adapter = adapter or build_adapter(tier_cfg.provider)
 
     conn = db.connect(cfg.storage.db_path)
     db.init_db(conn)
