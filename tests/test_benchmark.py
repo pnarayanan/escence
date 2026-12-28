@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 from escence.adapters.base import AdapterOutput
-from escence.benchmark.cli import main
+from escence.benchmark.cli import _print_progress, main
 from escence.benchmark.models import (
+    BenchmarkProgress,
     BenchmarkTarget,
     TokenPricing,
     estimate_cost,
@@ -98,6 +99,7 @@ def test_run_benchmark_records_metrics_raw_files_and_reports(tmp_path: Path) -> 
     }
     adapter = _FakeAdapter()
     artifact_dir = tmp_path / "benchmark"
+    events = []
 
     report = run_benchmark(
         videos=videos,
@@ -107,10 +109,16 @@ def test_run_benchmark_records_metrics_raw_files_and_reports(tmp_path: Path) -> 
         pricing=pricing,
         note="offline test",
         repeat=2,
+        progress=events.append,
     )
 
     assert len(adapter.calls) == 4
     assert len(report.runs) == 4
+    assert [event.status for event in events] == ["started", "ok"] * 4
+    assert [event.current for event in events if event.status == "started"] == [1, 2, 3, 4]
+    assert all(event.total == 4 for event in events)
+    assert events[1].input_tokens == 1000
+    assert events[1].latency_ms == 1234
     assert all(run.status == "ok" for run in report.runs)
     assert all(run.observations_count == 1 for run in report.runs)
     assert all(run.input_tokens == 1000 for run in report.runs)
@@ -139,6 +147,7 @@ def test_run_benchmark_records_errors_without_aborting(tmp_path: Path) -> None:
         tier_config=TierConfig(provider="fake", model="fake-vlm"),
     )
     adapter = _FakeAdapter(fail_after=1)
+    events = []
 
     report = run_benchmark(
         videos=[video],
@@ -146,6 +155,7 @@ def test_run_benchmark_records_errors_without_aborting(tmp_path: Path) -> None:
         artifact_dir=tmp_path / "benchmark",
         adapters={"fake": adapter},
         repeat=2,
+        progress=events.append,
     )
 
     assert len(report.runs) == 2
@@ -154,6 +164,8 @@ def test_run_benchmark_records_errors_without_aborting(tmp_path: Path) -> None:
     assert report.runs[1].error == "RuntimeError: provider unavailable"
     assert report.runs[1].raw_response_path is None
     assert "RuntimeError: provider unavailable" in render_markdown(report)
+    assert [event.status for event in events] == ["started", "ok", "started", "error"]
+    assert events[-1].error == "RuntimeError: provider unavailable"
 
 
 def test_benchmark_cli_dry_run_plans_matrix(
@@ -189,3 +201,41 @@ def test_benchmark_cli_dry_run_plans_matrix(
 
 def test_estimate_cost_returns_none_without_pricing() -> None:
     assert estimate_cost(100, 50, 25, None) is None
+
+
+def test_print_progress_formats_ok_and_error_events(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = {
+        "current": 2,
+        "total": 4,
+        "video": "clip.mp4",
+        "provider": "glimpse",
+        "model": "glimpse",
+        "tier": ScanTier.ROUTINE,
+        "requested_video_fps": "auto",
+    }
+    _print_progress(BenchmarkProgress(**base, status="started"))
+    _print_progress(
+        BenchmarkProgress(
+            **base,
+            status="ok",
+            latency_ms=1234,
+            input_tokens=100,
+            output_tokens=50,
+            reasoning_tokens=25,
+            observations_count=2,
+        )
+    )
+    _print_progress(
+        BenchmarkProgress(
+            **base,
+            status="error",
+            latency_ms=500,
+            error="RuntimeError: boom",
+        )
+    )
+    output = capsys.readouterr().out
+    assert "[2/4] clip.mp4 | glimpse/routine | fps=auto | model=glimpse ..." in output
+    assert "ok in 1.2s | in=100 out=50 reasoning=25 | items=2" in output
+    assert "ERROR after 0.5s: RuntimeError: boom" in output

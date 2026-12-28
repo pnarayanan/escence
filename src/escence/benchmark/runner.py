@@ -3,13 +3,14 @@
 import json
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 from escence.adapters.base import ScanAdapter
 from escence.adapters.registry import build_adapter, resolve_tier_config
 from escence.benchmark.models import (
+    BenchmarkProgress,
     BenchmarkReport,
     BenchmarkRunResult,
     BenchmarkTarget,
@@ -90,6 +91,7 @@ def run_benchmark(
     pricing: Mapping[str, TokenPricing] | None = None,
     note: str | None = None,
     repeat: int = 1,
+    progress: Callable[[BenchmarkProgress], None] | None = None,
 ) -> BenchmarkReport:
     """Run each video against each target and collect comparable telemetry."""
     if repeat < 1:
@@ -103,6 +105,7 @@ def run_benchmark(
 
     runs: list[BenchmarkRunResult] = []
     run_index = 0
+    total_runs = len(videos) * len(targets) * repeat
 
     for video_index, video in enumerate(videos, start=1):
         for target in targets:
@@ -121,11 +124,24 @@ def run_benchmark(
                     narration_notes=note,
                 )
                 started = time.perf_counter()
+                event_base = {
+                    "current": run_index,
+                    "total": total_runs,
+                    "video": str(video),
+                    "provider": target.provider,
+                    "model": target.tier_config.model,
+                    "tier": target.tier,
+                    "requested_video_fps": target.tier_config.video_fps,
+                    "repeat_index": repeat_index,
+                }
+                if progress is not None:
+                    progress(BenchmarkProgress(**event_base, status="started"))
 
                 try:
                     output = adapter.run_scan(request, target.tier_config)
                 except Exception as exc:
                     elapsed_ms = int((time.perf_counter() - started) * 1000)
+                    error = f"{type(exc).__name__}: {exc}"
                     runs.append(
                         BenchmarkRunResult(
                             video=str(video),
@@ -136,9 +152,18 @@ def run_benchmark(
                             repeat_index=repeat_index,
                             status="error",
                             latency_ms=elapsed_ms,
-                            error=f"{type(exc).__name__}: {exc}",
+                            error=error,
                         )
                     )
+                    if progress is not None:
+                        progress(
+                            BenchmarkProgress(
+                                **event_base,
+                                status="error",
+                                latency_ms=elapsed_ms,
+                                error=error,
+                            )
+                        )
                     continue
 
                 raw_path = raw_dir / _raw_filename(
@@ -164,6 +189,7 @@ def run_benchmark(
                     usage.reasoning_tokens,
                     pricing_entry,
                 )
+                observations_count = len(output.result.observations)
                 runs.append(
                     BenchmarkRunResult(
                         video=str(video),
@@ -178,11 +204,23 @@ def run_benchmark(
                         output_tokens=usage.output_tokens,
                         reasoning_tokens=usage.reasoning_tokens,
                         estimated_cost_usd=cost,
-                        observations_count=len(output.result.observations),
+                        observations_count=observations_count,
                         warnings=list(output.result.warnings),
                         raw_response_path=str(raw_path.relative_to(artifact_dir)),
                     )
                 )
+                if progress is not None:
+                    progress(
+                        BenchmarkProgress(
+                            **event_base,
+                            status="ok",
+                            latency_ms=usage.latency_ms,
+                            input_tokens=usage.input_tokens,
+                            output_tokens=usage.output_tokens,
+                            reasoning_tokens=usage.reasoning_tokens,
+                            observations_count=observations_count,
+                        )
+                    )
 
     return BenchmarkReport(
         created_at=created_at,

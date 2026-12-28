@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 from escence.adapters.registry import available_providers, build_adapter
-from escence.benchmark.models import TokenPricing
+from escence.benchmark.models import BenchmarkProgress, TokenPricing
 from escence.benchmark.report import render_markdown, write_report
 from escence.benchmark.runner import build_targets, run_benchmark
 from escence.config import load_config, load_dotenv
@@ -26,6 +26,31 @@ def _parse_video_fps(value: str) -> str | float:
     if fps <= 0:
         raise argparse.ArgumentTypeError("video_fps must be positive")
     return fps
+
+
+def _print_progress(event: BenchmarkProgress) -> None:
+    repeat = f" r{event.repeat_index}" if event.repeat_index > 1 else ""
+    prefix = (
+        f"[{event.current}/{event.total}] {Path(event.video).name} | "
+        f"{event.provider}/{event.tier.value}{repeat} | "
+        f"fps={event.requested_video_fps} | model={event.model}"
+    )
+    if event.status == "started":
+        print(f"{prefix} ...", flush=True)
+    elif event.status == "ok":
+        latency_seconds = (event.latency_ms or 0) / 1000
+        print(
+            f"{prefix} | ok in {latency_seconds:.1f}s | "
+            f"in={event.input_tokens} out={event.output_tokens} "
+            f"reasoning={event.reasoning_tokens} | items={event.observations_count}",
+            flush=True,
+        )
+    else:
+        latency_seconds = (event.latency_ms or 0) / 1000
+        print(
+            f"{prefix} | ERROR after {latency_seconds:.1f}s: {event.error}",
+            flush=True,
+        )
 
 
 def _load_pricing(path: Path | None) -> dict[str, TokenPricing] | None:
@@ -145,6 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     output_dir = args.output or (
         Path("data/benchmarks") / datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     )
+    print(f"Running {total_runs} benchmark run(s)...", flush=True)
     report = run_benchmark(
         videos=args.videos,
         targets=targets,
@@ -153,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         pricing=pricing,
         note=args.note,
         repeat=args.repeat,
+        progress=_print_progress,
     )
     json_path, markdown_path = write_report(report, output_dir)
     print(render_markdown(report), end="")

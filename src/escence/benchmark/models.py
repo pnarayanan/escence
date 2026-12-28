@@ -47,6 +47,26 @@ class BenchmarkTarget(BaseModel):
     tier_config: TierConfig
 
 
+class BenchmarkProgress(BaseModel):
+    """Progress event emitted around each benchmark run."""
+
+    current: int = Field(ge=1)
+    total: int = Field(ge=1)
+    video: str
+    provider: str
+    model: str
+    tier: ScanTier
+    requested_video_fps: Literal["auto"] | float
+    repeat_index: int = Field(default=1, ge=1)
+    status: Literal["started", "ok", "error"]
+    latency_ms: int | None = Field(default=None, ge=0)
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    reasoning_tokens: int | None = Field(default=None, ge=0)
+    observations_count: int | None = Field(default=None, ge=0)
+    error: str | None = None
+
+
 class BenchmarkRunResult(BaseModel):
     """Telemetry and outcome for one benchmark scan."""
 

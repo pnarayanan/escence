@@ -1,6 +1,7 @@
 """Repeatable live provider benchmarking for Escence."""
 
 from escence.benchmark.models import (
+    BenchmarkProgress,
     BenchmarkReport,
     BenchmarkRunResult,
     BenchmarkTarget,
@@ -11,6 +12,7 @@ from escence.benchmark.report import render_markdown, write_report
 from escence.benchmark.runner import build_targets, run_benchmark
 
 __all__ = [
+    "BenchmarkProgress",
     "BenchmarkReport",
     "BenchmarkRunResult",
     "BenchmarkTarget",
