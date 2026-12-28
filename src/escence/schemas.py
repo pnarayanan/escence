@@ -145,6 +145,15 @@ class ScanRecord(_EscenceModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class Digest(_EscenceModel):
+    """Daily summary of unseen and soon-to-expire inventory items."""
+
+    as_of: date
+    horizon_days: int = Field(default=3, ge=0)
+    unseen: list[InventoryItem] = Field(default_factory=list)
+    expiring_soon: list[InventoryItem] = Field(default_factory=list)
+
+
 class UsageLog(_EscenceModel):
     """Per-run telemetry stored in usage_log (matches architecture.md core rules)."""
 

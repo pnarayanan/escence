@@ -20,6 +20,7 @@ Early working prototype (Phase 1). The tested path currently includes:
 - Pydantic contracts, SQLite storage (`scans`, `inventory_items`, `usage_log`)
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with shelf-life presets and label-date override
+- Shared service layer for scan execution, inventory, resolution, and daily digest
 - Offline replay fixtures and an evaluation CLI
 - Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
 - Offline tests, Ruff checks, and GitHub Actions CI
@@ -108,6 +109,7 @@ Reports include latency, input/output/reasoning tokens, warnings, observation co
 | `src/escence/adapters/gemini.py` | Gemini video adapter |
 | `src/escence/adapters/glimpse.py` | Elorian Glimpse video adapter |
 | `src/escence/adapters/registry.py` | Provider registry and tier/fallback resolution |
+| `src/escence/service.py` | Shared scan, inventory, resolution, digest, and usage service layer |
 | `src/escence/diff_engine.py` | Deterministic inventory state transition rules |
 | `src/escence/replay.py` | Offline parsing of saved provider responses |
 | `src/escence/eval_cli.py` | Fixture replay and evaluation CLI |
@@ -121,6 +123,7 @@ Reports include latency, input/output/reasoning tokens, warnings, observation co
 | `tests/test_diff_engine.py` | State-transition and expiry rule tests |
 | `tests/test_eval_cli.py` | Replay parsing and fixture evaluation tests |
 | `tests/test_benchmark.py` | Benchmark planning, runner, and report tests |
+| `tests/test_service.py` | Service-layer inventory, resolution, and digest tests |
 | `architecture.md` | System design, constraints, and data model notes |
 | `plan.md` | Milestone checklist |
 

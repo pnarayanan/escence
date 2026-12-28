@@ -1,112 +1,30 @@
 """Minimal CLI to run one video scan, save raw JSON, and print expiry estimates."""
 
 import argparse
-import json
-from datetime import UTC, datetime
 from pathlib import Path
 
-from escence import db
 from escence.adapters.base import ScanAdapter
-from escence.adapters.registry import build_adapter, resolve_tier_config
-from escence.config import load_config, load_dotenv
-from escence.diff_engine import process_scan
 from escence.presets import estimate_expiry
-from escence.schemas import ScanRecord, ScanRequest, ScanStatus, ScanTier, today_utc
+from escence.schemas import ScanTier, today_utc
+from escence.service import ScanOutcome, run_scan
 
 
-def _make_scan_id(now: datetime | None = None) -> str:
-    ts = now or datetime.now(UTC)
-    return f"scan_{ts.strftime('%Y%m%d_%H%M%S')}"
-
-
-def _save_raw_json(scans_dir: Path, scan_id: str, raw_response: dict) -> Path:
-    out_path = scans_dir / scan_id / "raw_response.json"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(raw_response, indent=2, ensure_ascii=False) + "\n"
-    out_path.write_text(text, encoding="utf-8")
-    return out_path
-
-
-def run_single_scan(
-    video_path: Path,
-    *,
-    tier: ScanTier = ScanTier.ROUTINE,
-    provider: str | None = None,
-    note: str | None = None,
-    config_path: str | None = None,
-    adapter: ScanAdapter | None = None,
-) -> Path:
-    """Run one live scan, store raw JSON + metadata + usage in SQLite, and print summary."""
-    if not video_path.is_file():
-        raise FileNotFoundError(f"Video file not found: {video_path}")
-
-    load_dotenv()
-    cfg = load_config(config_path)
-    tier_cfg = resolve_tier_config(cfg.tiers, cfg.fallbacks, tier, provider)
-    active_adapter = adapter or build_adapter(tier_cfg.provider)
-
-    conn = db.connect(cfg.storage.db_path)
-    db.init_db(conn)
-    scan_id = _make_scan_id()
-    record = ScanRecord(
-        scan_id=scan_id,
-        video_path=str(video_path),
-        tier=tier,
-        status=ScanStatus.PENDING,
-    )
-    db.upsert_scan(conn, record)
-
-    try:
-        current_items = db.list_items(conn)
-        request = ScanRequest(
-            scan_id=scan_id,
-            video_path=str(video_path),
-            tier=tier,
-            narration_notes=note,
-            inventory_items=current_items,
-        )
-        print(
-            f"[{scan_id}] Uploading and analyzing {video_path} "
-            f"with {tier_cfg.provider}/{tier_cfg.model}..."
-        )
-        output = active_adapter.run_scan(request, tier_cfg)
-        raw_path = _save_raw_json(cfg.storage.scans_dir, scan_id, output.raw_response)
-
-        completed = record.model_copy(
-            update={
-                "raw_response_path": str(raw_path),
-                "status": ScanStatus.COMPLETED,
-                "transcript": output.result.transcript,
-                "warnings": output.result.warnings,
-            }
-        )
-        db.upsert_scan(conn, completed)
-        db.add_usage_log(conn, output.usage)
-
-        updated_items = process_scan(current_items, output.result, scan_id)
-        for item in updated_items:
-            db.upsert_item(conn, item)
-    except Exception as exc:
-        failed = record.model_copy(update={"status": ScanStatus.FAILED, "error": str(exc)})
-        db.upsert_scan(conn, failed)
-        raise
-    finally:
-        conn.close()
-
+def _print_outcome(outcome: ScanOutcome) -> None:
+    scan_id = outcome.scan_id
     today = today_utc()
-    print(f"[{scan_id}] Saved raw response: {raw_path}")
-    print(f"[{scan_id}] Latency: {output.usage.latency_ms} ms")
+    print(f"[{scan_id}] Saved raw response: {outcome.raw_response_path}")
+    print(f"[{scan_id}] Latency: {outcome.usage.latency_ms} ms")
     print(
-        f"[{scan_id}] Tokens: in={output.usage.input_tokens} "
-        f"out={output.usage.output_tokens} reasoning={output.usage.reasoning_tokens}"
+        f"[{scan_id}] Tokens: in={outcome.usage.input_tokens} "
+        f"out={outcome.usage.output_tokens} reasoning={outcome.usage.reasoning_tokens}"
     )
-    if output.result.transcript:
-        print(f"[{scan_id}] Transcript: {output.result.transcript}")
-    if output.result.warnings:
-        print(f"[{scan_id}] Warnings: {', '.join(output.result.warnings)}")
+    if outcome.result.transcript:
+        print(f"[{scan_id}] Transcript: {outcome.result.transcript}")
+    if outcome.result.warnings:
+        print(f"[{scan_id}] Warnings: {', '.join(outcome.result.warnings)}")
 
-    print(f"\nDetected items ({len(output.result.observations)}):")
-    for obs in output.result.observations:
+    print(f"\nDetected items ({len(outcome.result.observations)}):")
+    for obs in outcome.result.observations:
         expires_at, storage_tip = estimate_expiry(obs.name, today, obs.observed_expires_at)
         exp_str = expires_at.isoformat() if expires_at else "unknown"
         tip_str = storage_tip or "unknown"
@@ -127,8 +45,8 @@ def run_single_scan(
         flag_str = f" [{', '.join(flags)}]" if flags else ""
         print(f"- {' | '.join(parts)}{flag_str}")
 
-    print(f"\nInventory ({len(updated_items)} items):")
-    for item in updated_items:
+    print(f"\nInventory ({len(outcome.items)} items):")
+    for item in outcome.items:
         expires = item.expires_at.isoformat() if item.expires_at else "unknown"
         storage = item.storage_tip or "unknown"
         print(
@@ -136,7 +54,28 @@ def run_single_scan(
             f"missed={item.missed_scans} | expires={expires} | storage={storage}"
         )
 
-    return raw_path
+
+def run_single_scan(
+    video_path: Path,
+    *,
+    tier: ScanTier = ScanTier.ROUTINE,
+    provider: str | None = None,
+    note: str | None = None,
+    config_path: str | Path | None = None,
+    adapter: ScanAdapter | None = None,
+) -> Path:
+    """Run one live scan through the shared service layer and print a summary."""
+    outcome = run_scan(
+        video_path,
+        tier=tier,
+        provider=provider,
+        note=note,
+        config_path=config_path,
+        adapter=adapter,
+        on_status=print,
+    )
+    _print_outcome(outcome)
+    return outcome.raw_response_path
 
 
 def main(argv: list[str] | None = None) -> int:

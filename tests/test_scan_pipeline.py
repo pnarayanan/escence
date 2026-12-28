@@ -221,7 +221,7 @@ def test_cli_persists_item_state_transitions_across_scans(
     monkeypatch.setenv("ESCENCE_SCANS_DIR", str(scans_dir))
 
     scan_ids = iter(["scan_test_01", "scan_test_02", "scan_test_03"])
-    monkeypatch.setattr("escence.cli._make_scan_id", lambda now=None: next(scan_ids))
+    monkeypatch.setattr("escence.service._make_scan_id", lambda now=None: next(scan_ids))
 
     payloads = iter(
         [
