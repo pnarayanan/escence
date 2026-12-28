@@ -114,6 +114,44 @@ def test_service_inventory_resolution_and_digest(
         service.resolve_item("dairy_milk_01", ItemStatus.PRESENT, config_path=CONFIG_PATH)
 
 
+def test_service_confirm_item_resets_missed_scans_and_rejects_resolved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = _configure_db(tmp_path, monkeypatch)
+    conn = db.connect(db_path)
+    db.upsert_item(
+        conn,
+        InventoryItem(
+            id="veg_spinach_01",
+            name="Spinach",
+            status=ItemStatus.UNSEEN,
+            missed_scans=2,
+            bought_at=date(2026, 12, 20),
+        ),
+    )
+    db.upsert_item(
+        conn,
+        InventoryItem(
+            id="fruit_apple_01",
+            name="Apple",
+            status=ItemStatus.CONSUMED,
+            bought_at=date(2026, 12, 20),
+            resolved_at=date(2026, 12, 25),
+        ),
+    )
+    conn.close()
+
+    confirmed = service.confirm_item("veg_spinach_01", config_path=CONFIG_PATH)
+    assert confirmed.status is ItemStatus.PRESENT
+    assert confirmed.missed_scans == 0
+
+    with pytest.raises(ValueError):
+        service.confirm_item("fruit_apple_01", config_path=CONFIG_PATH)
+    with pytest.raises(service.ItemNotFoundError):
+        service.confirm_item("missing_item", config_path=CONFIG_PATH)
+
+
 def test_service_get_usage_filters_by_scan_id(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

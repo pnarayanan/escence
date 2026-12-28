@@ -22,6 +22,7 @@ Early working prototype (Phase 1). The tested path currently includes:
 - Deterministic state transitions with shelf-life presets and label-date override
 - Shared service layer for scan execution, inventory, resolution, and daily digest
 - Local FastAPI endpoints for scans, inventory, resolution, digest, and usage
+- Mobile-friendly web UI served by FastAPI for upload, daily checks, and item actions
 - Offline replay fixtures and an evaluation CLI
 - Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
 - Offline tests, Ruff checks, and GitHub Actions CI
@@ -29,7 +30,7 @@ Early working prototype (Phase 1). The tested path currently includes:
 Still in progress:
 
 - Recording multi-provider comparison results on a small set of clips
-- Minimal web UI (Phase 2)
+- Hosted deployment and multi-user hardening (Phase 3)
 
 State transitions are applied after each scan and persisted locally; replay runs the same diff path from saved raw responses without a provider call.
 
@@ -104,8 +105,13 @@ Start the FastAPI server:
 
 ```bash
 uv run python -m escence.api
+# Web UI: http://127.0.0.1:8000/
 # Interactive docs: http://127.0.0.1:8000/docs
 ```
+
+The web UI supports phone video capture/upload, inventory viewing, a daily
+`UNSEEN` / expiring-soon check, and per-item `Still here`, `Consumed`, and
+`Wasted` actions.
 
 Available endpoints:
 
@@ -113,6 +119,7 @@ Available endpoints:
 - `GET /inventory` — list inventory, optional `?status=UNSEEN`
 - `GET /digest` — daily `UNSEEN` / soon-to-expire summary, optional `?horizon_days=3`
 - `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date
+- `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses
 - `GET /usage` — usage telemetry, optional `?scan_id=...`
 - `GET /health`
 
@@ -135,7 +142,7 @@ ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 | `src/escence/adapters/glimpse.py` | Elorian Glimpse video adapter |
 | `src/escence/adapters/registry.py` | Provider registry and tier/fallback resolution |
 | `src/escence/service.py` | Shared scan, inventory, resolution, digest, and usage service layer |
-| `src/escence/api/` | FastAPI application and request/response models |
+| `src/escence/api/` | FastAPI application, request/response models, and static web UI |
 | `src/escence/diff_engine.py` | Deterministic inventory state transition rules |
 | `src/escence/replay.py` | Offline parsing of saved provider responses |
 | `src/escence/eval_cli.py` | Fixture replay and evaluation CLI |

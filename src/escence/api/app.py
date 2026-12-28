@@ -6,6 +6,8 @@ from uuid import uuid4
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from escence import __version__, service
 from escence.api.models import ResolveRequest, ScanResponse
@@ -14,6 +16,7 @@ from escence.schemas import Digest, InventoryItem, ItemStatus, ScanTier, UsageLo
 
 _ALLOWED_VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm"}
 _UPLOAD_CHUNK_SIZE = 1024 * 1024
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 async def _save_upload(video: UploadFile, uploads_dir: Path) -> Path:
@@ -44,6 +47,11 @@ async def _save_upload(video: UploadFile, uploads_dir: Path) -> Path:
 def create_app() -> FastAPI:
     """Create the FastAPI app with all local API routes."""
     app = FastAPI(title="Escence API", version=__version__)
+    app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "index.html")
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -129,6 +137,15 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Item '{item_id}' not found") from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/inventory/{item_id}/confirm", response_model=InventoryItem)
+    def confirm_inventory_item(item_id: str) -> InventoryItem:
+        try:
+            return service.confirm_item(item_id)
+        except service.ItemNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=f"Item '{item_id}' not found") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.get("/usage", response_model=list[UsageLog])
     def get_usage(

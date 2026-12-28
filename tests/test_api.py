@@ -146,6 +146,61 @@ def test_post_scans_maps_provider_failure_to_502(
     assert "provider down" in response.json()["detail"]
 
 
+def test_web_ui_is_served() -> None:
+    client = TestClient(create_app())
+
+    index = client.get("/")
+    assert index.status_code == 200
+    assert "Escence" in index.text
+    assert 'capture="environment"' in index.text
+
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    assert "/inventory" in script.text
+
+    styles = client.get("/static/styles.css")
+    assert styles.status_code == 200
+
+
+def test_confirm_item_endpoint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_env(tmp_path, monkeypatch)
+    conn = db.connect(tmp_path / "escence.db")
+    db.init_db(conn)
+    db.upsert_item(
+        conn,
+        InventoryItem(
+            id="veg_spinach_01",
+            name="Spinach",
+            status=ItemStatus.UNSEEN,
+            missed_scans=2,
+            bought_at=today_utc(),
+        ),
+    )
+    db.upsert_item(
+        conn,
+        InventoryItem(
+            id="fruit_apple_01",
+            name="Apple",
+            status=ItemStatus.CONSUMED,
+            bought_at=today_utc(),
+            resolved_at=today_utc(),
+        ),
+    )
+    conn.close()
+    client = TestClient(create_app())
+
+    confirmed = client.post("/inventory/veg_spinach_01/confirm")
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "PRESENT"
+    assert confirmed.json()["missed_scans"] == 0
+
+    assert client.post("/inventory/missing/confirm").status_code == 404
+    assert client.post("/inventory/fruit_apple_01/confirm").status_code == 409
+
+
 def test_inventory_digest_resolve_and_usage_endpoints(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

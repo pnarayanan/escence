@@ -189,6 +189,32 @@ def resolve_item(
         conn.close()
 
 
+def confirm_item(
+    item_id: str,
+    *,
+    config_path: str | Path | None = None,
+) -> InventoryItem:
+    """Confirm an existing item is still present and reset its miss count."""
+    conn, _ = _open_db(config_path)
+    try:
+        item = db.get_item(conn, item_id)
+        if item is None:
+            raise ItemNotFoundError(item_id)
+        if item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED):
+            raise ValueError("Resolved items cannot be confirmed")
+        updated = item.model_copy(
+            update={
+                "status": ItemStatus.PRESENT,
+                "missed_scans": 0,
+                "updated_at": utc_now(),
+            }
+        )
+        db.upsert_item(conn, updated)
+        return updated
+    finally:
+        conn.close()
+
+
 def build_digest(
     horizon_days: int = 3,
     *,

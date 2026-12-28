@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f766e">
+    <title>Escence</title>
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <header class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Escence</p>
+        <h1>Short-video inventory and expiry tracker</h1>
+        <p class="lede">
+          Record a quick pan of a shelf or fridge. Escence tracks what is there,
+          what is running low, and what is likely to expire.
+        </p>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="card" id="scan-section">
+        <h2>Scan a video</h2>
+        <form id="scan-form">
+          <label class="file-drop">
+            <span>Choose or record a video</span>
+            <input id="video-input" name="video" type="file" accept="video/*" capture="environment" required>
+          </label>
+          <div class="grid two">
+            <label>
+              Provider
+              <select name="provider" id="provider-select">
+                <option value="">Default from config</option>
+                <option value="gemini">Gemini</option>
+                <option value="glimpse">Glimpse (slower)</option>
+              </select>
+            </label>
+            <label>
+              Tier
+              <select name="tier" id="tier-select">
+                <option value="routine" selected>Routine</option>
+                <option value="thorough">Thorough</option>
+                <option value="reanalyze">Reanalyze</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            Optional note
+            <input id="note-input" name="note" type="text" placeholder="e.g. finished the spinach">
+          </label>
+          <button type="submit" id="scan-button">Run scan</button>
+        </form>
+        <div id="scan-status" class="status" role="status" aria-live="polite"></div>
+        <div id="scan-result"></div>
+      </section>
+
+      <section class="card" id="check-section">
+        <div class="section-head">
+          <h2>Daily check</h2>
+          <button type="button" class="ghost" id="refresh-button">Refresh</button>
+        </div>
+        <h3>Unseen items</h3>
+        <div id="unseen-list" class="item-list">
+          <p class="muted">Loading…</p>
+        </div>
+        <h3>Expiring soon</h3>
+        <div id="expiring-list" class="item-list"></div>
+      </section>
+
+      <section class="card" id="inventory-section">
+        <div class="section-head">
+          <h2>Inventory</h2>
+          <span id="inventory-count" class="muted"></span>
+        </div>
+        <div id="inventory-list" class="item-list"></div>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
