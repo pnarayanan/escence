@@ -21,11 +21,12 @@ Early working prototype (Phase 1). The tested path currently includes:
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with shelf-life presets and label-date override
 - Offline replay fixtures and an evaluation CLI
+- Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
 - Offline tests, Ruff checks, and GitHub Actions CI
 
 Still in progress:
 
-- Multi-provider comparison runs across a small set of clips
+- Recording multi-provider comparison results on a small set of clips
 - FastAPI layer and minimal web UI (Phase 2)
 
 State transitions are applied after each scan and persisted locally; replay runs the same diff path from saved raw responses without a provider call.
@@ -73,6 +74,28 @@ uv run python -m escence.cli scan path/to/video.mp4 --tier routine --note "Finis
 
 Each run writes `data/scans/<scan_id>/raw_response.json`, records scan and usage rows in `data/escence.db`, and prints detected items with expiry estimates and storage tips.
 
+### Provider benchmark
+
+Run the same clips through a matrix of providers, tiers, and `video_fps` settings:
+
+```bash
+# Preview the run matrix without making API calls
+uv run python -m escence.benchmark path/to/clips/*.MOV \
+  --providers gemini glimpse \
+  --tiers routine thorough \
+  --video-fps auto 1.0 \
+  --dry-run
+
+# Run the benchmark and write JSON/Markdown reports plus raw responses
+uv run python -m escence.benchmark path/to/clips/*.MOV \
+  --providers gemini glimpse \
+  --tiers routine thorough \
+  --video-fps auto 1.0 \
+  --output data/benchmarks/run_001
+```
+
+Reports include latency, input/output/reasoning tokens, warnings, observation counts, and optional estimated cost. Cost is left blank unless `--pricing` points to a YAML mapping of `provider/model` keys to per-million-token input, output, and reasoning rates.
+
 ## Repository layout
 
 | Path | Description |
@@ -84,9 +107,11 @@ Each run writes `data/scans/<scan_id>/raw_response.json`, records scan and usage
 | `src/escence/cli.py` | Single-video scan CLI |
 | `src/escence/adapters/gemini.py` | Gemini video adapter |
 | `src/escence/adapters/glimpse.py` | Elorian Glimpse video adapter |
+| `src/escence/adapters/registry.py` | Provider registry and tier/fallback resolution |
 | `src/escence/diff_engine.py` | Deterministic inventory state transition rules |
 | `src/escence/replay.py` | Offline parsing of saved provider responses |
 | `src/escence/eval_cli.py` | Fixture replay and evaluation CLI |
+| `src/escence/benchmark/` | Repeatable live provider benchmark framework |
 | `samples/` | Anonymized scan fixtures for offline replay |
 | `config.yaml` | Tier routing, fallback providers, and local storage paths |
 | `.env.example` | Environment variable template (copy to `.env`) |
@@ -95,6 +120,7 @@ Each run writes `data/scans/<scan_id>/raw_response.json`, records scan and usage
 | `tests/test_scan_pipeline.py` | Adapter, preset, config, and CLI tests |
 | `tests/test_diff_engine.py` | State-transition and expiry rule tests |
 | `tests/test_eval_cli.py` | Replay parsing and fixture evaluation tests |
+| `tests/test_benchmark.py` | Benchmark planning, runner, and report tests |
 | `architecture.md` | System design, constraints, and data model notes |
 | `plan.md` | Milestone checklist |
 
