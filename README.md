@@ -21,6 +21,7 @@ Early working prototype (Phase 1). The tested path currently includes:
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with shelf-life presets and label-date override
 - Shared service layer for scan execution, inventory, resolution, and daily digest
+- Local FastAPI endpoints for scans, inventory, resolution, digest, and usage
 - Offline replay fixtures and an evaluation CLI
 - Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
 - Offline tests, Ruff checks, and GitHub Actions CI
@@ -28,7 +29,7 @@ Early working prototype (Phase 1). The tested path currently includes:
 Still in progress:
 
 - Recording multi-provider comparison results on a small set of clips
-- FastAPI layer and minimal web UI (Phase 2)
+- Minimal web UI (Phase 2)
 
 State transitions are applied after each scan and persisted locally; replay runs the same diff path from saved raw responses without a provider call.
 
@@ -97,6 +98,30 @@ uv run python -m escence.benchmark path/to/clips/*.MOV \
 
 Reports include latency, input/output/reasoning tokens, warnings, observation counts, and optional estimated cost. Cost is left blank unless `--pricing` points to a YAML mapping of `provider/model` keys to per-million-token input, output, and reasoning rates.
 
+## Local API
+
+Start the FastAPI server:
+
+```bash
+uv run python -m escence.api
+# Interactive docs: http://127.0.0.1:8000/docs
+```
+
+Available endpoints:
+
+- `POST /scans` — multipart video upload (`video`, optional `tier`, `provider`, `note`)
+- `GET /inventory` — list inventory, optional `?status=UNSEEN`
+- `GET /digest` — daily `UNSEEN` / soon-to-expire summary, optional `?horizon_days=3`
+- `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date
+- `GET /usage` — usage telemetry, optional `?scan_id=...`
+- `GET /health`
+
+For LAN access from a phone, bind to all interfaces:
+
+```bash
+ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
+```
+
 ## Repository layout
 
 | Path | Description |
@@ -110,6 +135,7 @@ Reports include latency, input/output/reasoning tokens, warnings, observation co
 | `src/escence/adapters/glimpse.py` | Elorian Glimpse video adapter |
 | `src/escence/adapters/registry.py` | Provider registry and tier/fallback resolution |
 | `src/escence/service.py` | Shared scan, inventory, resolution, digest, and usage service layer |
+| `src/escence/api/` | FastAPI application and request/response models |
 | `src/escence/diff_engine.py` | Deterministic inventory state transition rules |
 | `src/escence/replay.py` | Offline parsing of saved provider responses |
 | `src/escence/eval_cli.py` | Fixture replay and evaluation CLI |
@@ -124,6 +150,7 @@ Reports include latency, input/output/reasoning tokens, warnings, observation co
 | `tests/test_eval_cli.py` | Replay parsing and fixture evaluation tests |
 | `tests/test_benchmark.py` | Benchmark planning, runner, and report tests |
 | `tests/test_service.py` | Service-layer inventory, resolution, and digest tests |
+| `tests/test_api.py` | FastAPI endpoint and upload tests |
 | `architecture.md` | System design, constraints, and data model notes |
 | `plan.md` | Milestone checklist |
 

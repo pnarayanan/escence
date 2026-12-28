@@ -1,0 +1,142 @@
+"""FastAPI endpoints backed by the shared Escence service layer."""
+
+from pathlib import Path
+from typing import Annotated
+from uuid import uuid4
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
+
+from escence import __version__, service
+from escence.api.models import ResolveRequest, ScanResponse
+from escence.config import load_config
+from escence.schemas import Digest, InventoryItem, ItemStatus, ScanTier, UsageLog
+
+_ALLOWED_VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm"}
+_UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+async def _save_upload(video: UploadFile, uploads_dir: Path) -> Path:
+    original_name = Path(video.filename or "upload.mp4").name
+    suffix = Path(original_name).suffix.lower()
+    if suffix not in _ALLOWED_VIDEO_SUFFIXES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported video type '{suffix or 'unknown'}'; "
+            f"expected one of {sorted(_ALLOWED_VIDEO_SUFFIXES)}",
+        )
+
+    stem = "".join(
+        char if char.isalnum() or char in "._-" else "_" for char in Path(original_name).stem
+    )
+    filename = f"{uuid4().hex[:12]}_{stem or 'upload'}{suffix}"
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    destination = uploads_dir / filename
+    try:
+        with destination.open("wb") as handle:
+            while chunk := await video.read(_UPLOAD_CHUNK_SIZE):
+                handle.write(chunk)
+    finally:
+        await video.close()
+    return destination
+
+
+def create_app() -> FastAPI:
+    """Create the FastAPI app with all local API routes."""
+    app = FastAPI(title="Escence API", version=__version__)
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/scans", response_model=ScanResponse)
+    async def create_scan(
+        video: Annotated[UploadFile, File()],
+        tier: Annotated[str, Form()] = ScanTier.ROUTINE.value,
+        provider: Annotated[str | None, Form()] = None,
+        note: Annotated[str | None, Form()] = None,
+    ) -> ScanResponse:
+        try:
+            scan_tier = ScanTier(tier)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Unsupported tier '{tier}'") from exc
+
+        provider_override = provider.strip() if provider else None
+        cfg = load_config()
+        upload_path = await _save_upload(video, cfg.storage.uploads_dir)
+
+        try:
+            outcome = await run_in_threadpool(
+                service.run_scan,
+                upload_path,
+                tier=scan_tier,
+                provider=provider_override,
+                note=note,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Scan failed: {exc}") from exc
+
+        return ScanResponse(
+            scan_id=outcome.scan_id,
+            status=outcome.scan.status,
+            tier=outcome.scan.tier,
+            provider=outcome.usage.provider,
+            model=outcome.usage.model,
+            video_path=outcome.scan.video_path,
+            raw_response_path=str(outcome.raw_response_path),
+            latency_ms=outcome.usage.latency_ms,
+            input_tokens=outcome.usage.input_tokens,
+            output_tokens=outcome.usage.output_tokens,
+            reasoning_tokens=outcome.usage.reasoning_tokens,
+            transcript=outcome.result.transcript,
+            warnings=list(outcome.result.warnings),
+            observations=list(outcome.result.observations),
+            items=list(outcome.items),
+        )
+
+    @app.get("/inventory", response_model=list[InventoryItem])
+    def list_inventory(
+        status: Annotated[str | None, Query()] = None,
+    ) -> list[InventoryItem]:
+        item_status: ItemStatus | None = None
+        if status is not None:
+            try:
+                item_status = ItemStatus(status)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unsupported status '{status}'",
+                ) from exc
+        return service.list_inventory(item_status)
+
+    @app.get("/digest", response_model=Digest)
+    def get_digest(
+        horizon_days: Annotated[int, Query(ge=0)] = 3,
+    ) -> Digest:
+        return service.build_digest(horizon_days=horizon_days)
+
+    @app.post("/inventory/{item_id}/resolve", response_model=InventoryItem)
+    def resolve_inventory_item(item_id: str, body: ResolveRequest) -> InventoryItem:
+        try:
+            return service.resolve_item(
+                item_id,
+                body.status,
+                resolved_at=body.resolved_at,
+            )
+        except service.ItemNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=f"Item '{item_id}' not found") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/usage", response_model=list[UsageLog])
+    def get_usage(
+        scan_id: Annotated[str | None, Query()] = None,
+    ) -> list[UsageLog]:
+        return service.get_usage(scan_id=scan_id)
+
+    return app
+
+
+app = create_app()
