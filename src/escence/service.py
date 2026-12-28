@@ -147,6 +147,35 @@ def run_scan(
     )
 
 
+def list_scans(
+    limit: int | None = None,
+    *,
+    config_path: str | Path | None = None,
+) -> list[ScanRecord]:
+    """Return scans newest-first, optionally truncated to a limit."""
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be at least 1")
+    conn, _ = _open_db(config_path)
+    try:
+        scans = list(reversed(db.list_scans(conn)))
+    finally:
+        conn.close()
+    return scans[:limit] if limit is not None else scans
+
+
+def get_scan(
+    scan_id: str,
+    *,
+    config_path: str | Path | None = None,
+) -> ScanRecord | None:
+    """Fetch one scan metadata record by ID."""
+    conn, _ = _open_db(config_path)
+    try:
+        return db.get_scan(conn, scan_id)
+    finally:
+        conn.close()
+
+
 def list_inventory(
     status: ItemStatus | None = None,
     *,

@@ -109,13 +109,15 @@ uv run python -m escence.api
 # Interactive docs: http://127.0.0.1:8000/docs
 ```
 
-The web UI supports phone video capture/upload, inventory viewing, a daily
-`UNSEEN` / expiring-soon check, and per-item `Still here`, `Consumed`, and
-`Wasted` actions.
+The web UI supports phone video capture/upload, recent scans with uploaded-video
+preview, inventory viewing, a daily `UNSEEN` / expiring-soon check, and per-item
+`Still here`, `Consumed`, and `Wasted` actions.
 
 Available endpoints:
 
 - `POST /scans` — multipart video upload (`video`, optional `tier`, `provider`, `note`)
+- `GET /scans` — recent scans newest-first, optional `?limit=20`
+- `GET /scans/{scan_id}/video` — stream the uploaded video for a scan
 - `GET /inventory` — list inventory, optional `?status=UNSEEN`
 - `GET /digest` — daily `UNSEEN` / soon-to-expire summary, optional `?horizon_days=3`
 - `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date

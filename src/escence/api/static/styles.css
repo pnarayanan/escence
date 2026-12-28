@@ -353,6 +353,45 @@ button.ok:hover:not(:disabled) {
   color: var(--muted);
 }
 
+.badge-COMPLETED {
+  background: #ecfdf3;
+  color: var(--ok);
+}
+
+.badge-FAILED {
+  background: #fef1f0;
+  color: var(--danger);
+}
+
+.badge-PENDING {
+  background: #fff4e5;
+  color: var(--warn);
+}
+
+.video-preview {
+  margin-top: 0.55rem;
+}
+
+.video-preview summary {
+  cursor: pointer;
+  color: var(--accent-dark);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.video-preview video {
+  width: 100%;
+  max-height: 360px;
+  margin-top: 0.5rem;
+  border-radius: 10px;
+  background: #0b1716;
+}
+
+.scan-error {
+  color: var(--danger);
+  word-break: break-word;
+}
+
 .muted {
   color: var(--muted);
   margin: 0;

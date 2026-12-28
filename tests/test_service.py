@@ -186,3 +186,11 @@ def test_service_get_usage_filters_by_scan_id(
     filtered = service.get_usage("scan_2", config_path=CONFIG_PATH)
     assert len(filtered) == 1
     assert filtered[0].scan_id == "scan_2"
+
+    scans = service.list_scans(config_path=CONFIG_PATH)
+    assert [scan.scan_id for scan in scans] == ["scan_2", "scan_1"]
+    assert [scan.scan_id for scan in service.list_scans(1, config_path=CONFIG_PATH)] == [
+        "scan_2"
+    ]
+    assert service.get_scan("scan_1", config_path=CONFIG_PATH).scan_id == "scan_1"
+    assert service.get_scan("missing", config_path=CONFIG_PATH) is None

@@ -1,6 +1,6 @@
 """Tests for the FastAPI endpoints backed by the shared service layer."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -153,6 +153,7 @@ def test_web_ui_is_served() -> None:
     assert index.status_code == 200
     assert "Escence" in index.text
     assert 'capture="environment"' in index.text
+    assert "Recent scans" in index.text
 
     script = client.get("/static/app.js")
     assert script.status_code == 200
@@ -160,6 +161,57 @@ def test_web_ui_is_served() -> None:
 
     styles = client.get("/static/styles.css")
     assert styles.status_code == 200
+
+
+def test_scans_list_and_video_endpoint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_env(tmp_path, monkeypatch)
+    old_video = tmp_path / "old.mov"
+    old_video.write_bytes(b"old-video")
+    new_video = tmp_path / "new.mp4"
+    new_video.write_bytes(b"new-video")
+    conn = db.connect(tmp_path / "escence.db")
+    db.init_db(conn)
+    db.upsert_scan(
+        conn,
+        ScanRecord(
+            scan_id="scan_old",
+            video_path=str(old_video),
+            tier=ScanTier.ROUTINE,
+            status=ScanStatus.COMPLETED,
+            created_at=datetime(2026, 12, 27, 12, 0, tzinfo=UTC),
+        ),
+    )
+    db.upsert_scan(
+        conn,
+        ScanRecord(
+            scan_id="scan_new",
+            video_path=str(new_video),
+            tier=ScanTier.THOROUGH,
+            status=ScanStatus.FAILED,
+            error="provider timeout",
+            created_at=datetime(2026, 12, 27, 13, 0, tzinfo=UTC),
+        ),
+    )
+    conn.close()
+
+    client = TestClient(create_app())
+    scans = client.get("/scans", params={"limit": 1})
+    assert scans.status_code == 200
+    assert [scan["scan_id"] for scan in scans.json()] == ["scan_new"]
+    assert scans.json()[0]["error"] == "provider timeout"
+
+    all_scans = client.get("/scans")
+    assert [scan["scan_id"] for scan in all_scans.json()] == ["scan_new", "scan_old"]
+
+    video = client.get("/scans/scan_old/video")
+    assert video.status_code == 200
+    assert video.content == b"old-video"
+    assert "video" in video.headers["content-type"]
+
+    assert client.get("/scans/missing/video").status_code == 404
 
 
 def test_confirm_item_endpoint(

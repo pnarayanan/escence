@@ -7,6 +7,8 @@ const noteInput = document.getElementById("note-input");
 const scanButton = document.getElementById("scan-button");
 const scanStatus = document.getElementById("scan-status");
 const scanResult = document.getElementById("scan-result");
+const scanList = document.getElementById("scan-list");
+const scansCount = document.getElementById("scans-count");
 const unseenList = document.getElementById("unseen-list");
 const expiringList = document.getElementById("expiring-list");
 const inventoryList = document.getElementById("inventory-list");
@@ -29,6 +31,19 @@ function formatValue(value, fallback = "unknown") {
     return fallback;
   }
   return String(value).replaceAll("_", " ");
+}
+
+function basename(path) {
+  const parts = String(path ?? "").split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "video";
+}
+
+function warningsBlock(warnings) {
+  if (!warnings || !warnings.length) {
+    return "";
+  }
+  const items = warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("");
+  return `<details class="warnings"><summary>Warnings (${warnings.length})</summary><ul>${items}</ul></details>`;
 }
 
 async function api(path, options = {}) {
@@ -105,14 +120,45 @@ function renderInventory(items) {
   renderList(inventoryList, items, "No inventory yet. Run a scan to get started.");
 }
 
+function renderScans(scans) {
+  scansCount.textContent = `${scans.length} scan${scans.length === 1 ? "" : "s"}`;
+  if (!scans.length) {
+    scanList.innerHTML = `<p class="muted">No scans yet. Upload a video to begin.</p>`;
+    return;
+  }
+  scanList.innerHTML = scans
+    .map((scan) => {
+      const created = scan.created_at ? new Date(scan.created_at).toLocaleString() : "unknown";
+      const meta = [`tier ${escapeHtml(scan.tier)}`, `started ${escapeHtml(created)}`];
+      const videoUrl = `/scans/${encodeURIComponent(scan.scan_id)}/video`;
+      const errorHtml = scan.error
+        ? `<div class="meta scan-error">${escapeHtml(scan.error)}</div>`
+        : "";
+      return `
+        <article class="item ${scan.status === "FAILED" ? "resolved" : ""}">
+          <div class="item-main">
+            <div class="item-title">
+              <span>${escapeHtml(basename(scan.video_path))}</span>
+              <span class="badge badge-${escapeHtml(scan.status)}">${escapeHtml(scan.status)}</span>
+            </div>
+            <div class="meta">${meta.join(" · ")}</div>
+            ${errorHtml}
+            ${warningsBlock(scan.warnings)}
+            <details class="video-preview">
+              <summary>View uploaded video</summary>
+              <video controls preload="metadata" src="${videoUrl}"></video>
+            </details>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
 function renderScanResult(data) {
   const observations = data.observations || [];
   const warnings = data.warnings || [];
-  const warningHtml = warnings.length
-    ? `<details class="warnings"><summary>Warnings (${warnings.length})</summary><ul>${warnings
-        .map((warning) => `<li>${escapeHtml(warning)}</li>`)
-        .join("")}</ul></details>`
-    : "";
+  const warningHtml = warningsBlock(warnings);
   if (!observations.length) {
     scanResult.innerHTML = `<h3>Latest scan</h3><p class="muted">No items detected in this scan.</p>${warningHtml}`;
     return;
@@ -141,15 +187,17 @@ function renderScanResult(data) {
 
 async function refresh() {
   try {
-    const [inventory, digest] = await Promise.all([
+    const [inventory, digest, scans] = await Promise.all([
       api("/inventory"),
       api("/digest"),
+      api("/scans?limit=10"),
     ]);
     renderInventory(inventory);
+    renderScans(scans);
     renderList(unseenList, digest.unseen, "Nothing unseen. Nice.");
     renderList(expiringList, digest.expiring_soon, "Nothing expiring soon.");
   } catch (error) {
-    scanStatus.textContent = `Could not load inventory: ${error.message}`;
+    scanStatus.textContent = `Could not load data: ${error.message}`;
     scanStatus.className = "status error visible";
   }
 }
@@ -239,6 +287,7 @@ scanForm.addEventListener("submit", async (event) => {
   } catch (error) {
     scanStatus.textContent = `Scan failed: ${error.message}`;
     scanStatus.className = "status error visible";
+    await refresh();
   } finally {
     window.clearInterval(timer);
     scanButton.disabled = false;

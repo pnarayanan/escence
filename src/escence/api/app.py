@@ -1,5 +1,6 @@
 """FastAPI endpoints backed by the shared Escence service layer."""
 
+import mimetypes
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -12,7 +13,14 @@ from fastapi.staticfiles import StaticFiles
 from escence import __version__, service
 from escence.api.models import ResolveRequest, ScanResponse
 from escence.config import load_config
-from escence.schemas import Digest, InventoryItem, ItemStatus, ScanTier, UsageLog
+from escence.schemas import (
+    Digest,
+    InventoryItem,
+    ItemStatus,
+    ScanRecord,
+    ScanTier,
+    UsageLog,
+)
 
 _ALLOWED_VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm"}
 _UPLOAD_CHUNK_SIZE = 1024 * 1024
@@ -103,6 +111,21 @@ def create_app() -> FastAPI:
             observations=list(outcome.result.observations),
             items=list(outcome.items),
         )
+
+    @app.get("/scans", response_model=list[ScanRecord])
+    def list_scans(limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[ScanRecord]:
+        return service.list_scans(limit=limit)
+
+    @app.get("/scans/{scan_id}/video", include_in_schema=False)
+    def get_scan_video(scan_id: str) -> FileResponse:
+        scan = service.get_scan(scan_id)
+        if scan is None:
+            raise HTTPException(status_code=404, detail=f"Scan '{scan_id}' not found")
+        video_path = Path(scan.video_path)
+        if not video_path.is_file():
+            raise HTTPException(status_code=404, detail="Uploaded video file not found")
+        media_type = mimetypes.guess_type(video_path.name)[0] or "application/octet-stream"
+        return FileResponse(video_path, media_type=media_type, filename=video_path.name)
 
     @app.get("/inventory", response_model=list[InventoryItem])
     def list_inventory(
