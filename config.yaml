@@ -4,6 +4,7 @@
 storage:
   db_path: data/escence.db
   scans_dir: data/scans
+  uploads_dir: data/uploads
 
 tiers:
   routine:

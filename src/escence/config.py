@@ -15,6 +15,7 @@ class StorageConfig(BaseModel):
 
     db_path: Path = Path("data/escence.db")
     scans_dir: Path = Path("data/scans")
+    uploads_dir: Path = Path("data/uploads")
 
 
 class TierConfig(BaseModel):
@@ -60,12 +61,15 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
 
     db_override = os.environ.get("ESCENCE_DB_PATH")
     scans_override = os.environ.get("ESCENCE_SCANS_DIR")
-    if db_override or scans_override:
+    uploads_override = os.environ.get("ESCENCE_UPLOADS_DIR")
+    if db_override or scans_override or uploads_override:
         updates: dict[str, Path] = {}
         if db_override:
             updates["db_path"] = Path(db_override)
         if scans_override:
             updates["scans_dir"] = Path(scans_override)
+        if uploads_override:
+            updates["uploads_dir"] = Path(uploads_override)
         cfg = cfg.model_copy(update={"storage": cfg.storage.model_copy(update=updates)})
 
     return cfg
