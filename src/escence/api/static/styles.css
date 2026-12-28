@@ -130,6 +130,7 @@ select {
   position: relative;
   display: grid;
   place-items: center;
+  gap: 0.25rem;
   min-height: 92px;
   padding: 1rem;
   border: 1.5px dashed var(--accent);
@@ -140,11 +141,26 @@ select {
   cursor: pointer;
 }
 
+.file-drop:focus-within {
+  outline: 3px solid rgb(15 118 110 / 30%);
+  outline-offset: 2px;
+}
+
 .file-drop input {
   position: absolute;
   inset: 0;
   opacity: 0;
   cursor: pointer;
+}
+
+.file-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  font-weight: 500;
+  opacity: 0.8;
 }
 
 .grid {
@@ -166,7 +182,7 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+button:not(.ghost):not(.warn):not(.danger):not(.ok):hover:not(:disabled) {
   background: var(--accent-dark);
 }
 
@@ -196,16 +212,51 @@ button.warn {
   border: 1px solid #f5d0a9;
 }
 
+button.warn:hover:not(:disabled) {
+  background: #ffe6cc;
+}
+
 button.danger {
   background: #fef1f0;
   color: var(--danger);
   border: 1px solid #f3c1bc;
 }
 
+button.danger:hover:not(:disabled) {
+  background: #fde2df;
+}
+
 button.ok {
   background: #ecfdf3;
   color: var(--ok);
   border: 1px solid #abefc6;
+}
+
+button.ok:hover:not(:disabled) {
+  background: #dcfae6;
+}
+
+.warnings {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: var(--warn);
+  font-size: 0.85rem;
+}
+
+.warnings summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.warnings ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.warnings li + li {
+  margin-top: 0.3rem;
 }
 
 .status {

@@ -1,5 +1,6 @@
 const scanForm = document.getElementById("scan-form");
 const videoInput = document.getElementById("video-input");
+const fileName = document.getElementById("file-name");
 const providerSelect = document.getElementById("provider-select");
 const tierSelect = document.getElementById("tier-select");
 const noteInput = document.getElementById("note-input");
@@ -106,8 +107,14 @@ function renderInventory(items) {
 
 function renderScanResult(data) {
   const observations = data.observations || [];
+  const warnings = data.warnings || [];
+  const warningHtml = warnings.length
+    ? `<details class="warnings"><summary>Warnings (${warnings.length})</summary><ul>${warnings
+        .map((warning) => `<li>${escapeHtml(warning)}</li>`)
+        .join("")}</ul></details>`
+    : "";
   if (!observations.length) {
-    scanResult.innerHTML = `<h3>Latest scan</h3><p class="muted">No items detected in this scan.</p>`;
+    scanResult.innerHTML = `<h3>Latest scan</h3><p class="muted">No items detected in this scan.</p>${warningHtml}`;
     return;
   }
   const rows = observations
@@ -129,7 +136,7 @@ function renderScanResult(data) {
       `;
     })
     .join("");
-  scanResult.innerHTML = `<h3>Latest scan</h3><div class="item-list">${rows}</div>`;
+  scanResult.innerHTML = `<h3>Latest scan</h3><div class="item-list">${rows}</div>${warningHtml}`;
 }
 
 async function refresh() {
@@ -170,6 +177,10 @@ async function handleAction(event) {
         body: JSON.stringify({ status }),
       });
     }
+    if (scanStatus.classList.contains("error")) {
+      scanStatus.className = "status";
+      scanStatus.textContent = "";
+    }
     await refresh();
   } catch (error) {
     scanStatus.textContent = `Action failed: ${error.message}`;
@@ -183,6 +194,10 @@ async function handleAction(event) {
 }
 
 document.addEventListener("click", handleAction);
+
+videoInput.addEventListener("change", () => {
+  fileName.textContent = videoInput.files[0]?.name || "No file selected";
+});
 
 scanForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -203,6 +218,7 @@ scanForm.addEventListener("submit", async (event) => {
 
   const started = Date.now();
   scanButton.disabled = true;
+  scanButton.textContent = "Scanning…";
   scanStatus.className = "status visible";
   scanStatus.textContent = "Uploading and scanning...";
   scanResult.innerHTML = "";
@@ -218,6 +234,7 @@ scanForm.addEventListener("submit", async (event) => {
     scanStatus.className = "status success visible";
     renderScanResult(data);
     scanForm.reset();
+    fileName.textContent = "No file selected";
     await refresh();
   } catch (error) {
     scanStatus.textContent = `Scan failed: ${error.message}`;
@@ -225,6 +242,7 @@ scanForm.addEventListener("submit", async (event) => {
   } finally {
     window.clearInterval(timer);
     scanButton.disabled = false;
+    scanButton.textContent = "Run scan";
   }
 });
 
