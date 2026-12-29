@@ -5,6 +5,7 @@
     {
       "scan_id": "sample_finish_01",
       "provider": "gemini",
+      "location": "counter",
       "raw_response": {
         "parsed": {
           "observations": [
@@ -31,6 +32,7 @@
     {
       "scan_id": "sample_finish_02",
       "provider": "glimpse",
+      "location": "fridge",
       "raw_response": {
         "choices": [
           {
@@ -47,7 +49,9 @@
       "id": "veg_tomato_01",
       "name": "Tomatoes",
       "status": "CONSUMED",
-      "missed_scans": 1,
+      "missed_scans": 0,
+      "storage_location": "counter",
+      "position_note": "counter",
       "storage_tip": "outside_dry",
       "expires_at": "2027-01-09",
       "resolved_at": "2026-12-26"

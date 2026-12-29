@@ -5,6 +5,7 @@
     {
       "scan_id": "sample_expiry_01",
       "provider": "gemini",
+      "location": "fridge",
       "raw_response": {
         "parsed": {
           "observations": [
@@ -59,18 +60,24 @@
     {
       "id": "veg_spinach_01",
       "status": "PRESENT",
+      "storage_location": "fridge",
+      "position_note": "crisper",
       "storage_tip": "fridge",
       "expires_at": "2026-12-29"
     },
     {
       "id": "dairy_egg_01",
       "status": "PRESENT",
+      "storage_location": "fridge",
+      "position_note": "middle shelf",
       "storage_tip": "fridge",
       "expires_at": "2027-01-22"
     },
     {
       "id": "fruit_dragonfruit_01",
       "status": "PRESENT",
+      "storage_location": "fridge",
+      "position_note": "counter",
       "storage_tip": null,
       "expires_at": null
     }

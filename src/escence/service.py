@@ -21,6 +21,7 @@ from escence.schemas import (
     ScanResult,
     ScanStatus,
     ScanTier,
+    StorageLocation,
     UsageLog,
     today_utc,
     utc_now,
@@ -73,6 +74,7 @@ def _save_raw_json(scans_dir: Path, scan_id: str, raw_response: dict) -> Path:
 def run_scan(
     video_path: Path,
     *,
+    location: StorageLocation,
     tier: ScanTier = ScanTier.ROUTINE,
     provider: str | None = None,
     note: str | None = None,
@@ -95,18 +97,25 @@ def run_scan(
         scan_id=scan_id,
         video_path=str(video_path),
         tier=tier,
+        location=location,
         status=ScanStatus.PENDING,
     )
     db.upsert_scan(conn, record)
 
     try:
         current_items = db.list_items(conn)
+        active_items = [
+            item
+            for item in current_items
+            if item.status not in (ItemStatus.CONSUMED, ItemStatus.WASTED)
+        ]
         request = ScanRequest(
             scan_id=scan_id,
             video_path=str(video_path),
+            location=location,
             tier=tier,
             narration_notes=note,
-            inventory_items=current_items,
+            inventory_items=active_items,
         )
         if on_status is not None:
             on_status(
@@ -116,19 +125,27 @@ def run_scan(
         output = active_adapter.run_scan(request, tier_cfg)
         raw_path = _save_raw_json(cfg.storage.scans_dir, scan_id, output.raw_response)
 
+        diff = process_scan(
+            current_items,
+            output.result,
+            scan_id,
+            location=location,
+        )
+        combined_warnings = [*output.result.warnings, *diff.warnings]
+        result = output.result.model_copy(update={"warnings": combined_warnings})
+
         completed = record.model_copy(
             update={
                 "raw_response_path": str(raw_path),
                 "status": ScanStatus.COMPLETED,
                 "transcript": output.result.transcript,
-                "warnings": output.result.warnings,
+                "warnings": combined_warnings,
             }
         )
         db.upsert_scan(conn, completed)
         db.add_usage_log(conn, output.usage)
 
-        updated_items = process_scan(current_items, output.result, scan_id)
-        for item in updated_items:
+        for item in diff.items:
             db.upsert_item(conn, item)
     except Exception as exc:
         failed = record.model_copy(update={"status": ScanStatus.FAILED, "error": str(exc)})
@@ -141,9 +158,9 @@ def run_scan(
         scan_id=scan_id,
         raw_response_path=raw_path,
         scan=completed,
-        result=output.result,
+        result=result,
         usage=output.usage,
-        items=updated_items,
+        items=diff.items,
     )
 
 

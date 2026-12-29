@@ -19,6 +19,7 @@ from escence.schemas import (
     ItemStatus,
     ScanRecord,
     ScanTier,
+    StorageLocation,
     UsageLog,
 )
 
@@ -68,6 +69,7 @@ def create_app() -> FastAPI:
     @app.post("/scans", response_model=ScanResponse)
     async def create_scan(
         video: Annotated[UploadFile, File()],
+        location: Annotated[str, Form()],
         tier: Annotated[str, Form()] = ScanTier.ROUTINE.value,
         provider: Annotated[str | None, Form()] = None,
         note: Annotated[str | None, Form()] = None,
@@ -76,6 +78,13 @@ def create_app() -> FastAPI:
             scan_tier = ScanTier(tier)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"Unsupported tier '{tier}'") from exc
+        try:
+            scan_location = StorageLocation(location)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Unsupported location '{location}'",
+            ) from exc
 
         provider_override = provider.strip() if provider else None
         cfg = load_config()
@@ -85,6 +94,7 @@ def create_app() -> FastAPI:
             outcome = await run_in_threadpool(
                 service.run_scan,
                 upload_path,
+                location=scan_location,
                 tier=scan_tier,
                 provider=provider_override,
                 note=note,
@@ -98,6 +108,7 @@ def create_app() -> FastAPI:
             scan_id=outcome.scan_id,
             status=outcome.scan.status,
             tier=outcome.scan.tier,
+            location=outcome.scan.location,
             provider=outcome.usage.provider,
             model=outcome.usage.model,
             video_path=outcome.scan.video_path,

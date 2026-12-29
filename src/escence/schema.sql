@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS scans (
     video_path TEXT NOT NULL,
     raw_response_path TEXT,
     tier TEXT NOT NULL CHECK (tier IN ('routine', 'thorough', 'reanalyze')),
+    location TEXT CHECK (location IS NULL OR location IN ('fridge', 'freezer', 'pantry', 'counter')),
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'COMPLETED', 'FAILED')),
     transcript TEXT,
     warnings TEXT NOT NULL DEFAULT '[]',
@@ -19,7 +20,10 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     category TEXT,
-    location TEXT,
+    storage_location TEXT CHECK (
+        storage_location IS NULL OR storage_location IN ('fridge', 'freezer', 'pantry', 'counter')
+    ),
+    position_note TEXT,
     storage_tip TEXT,
     quantity_note TEXT,
     status TEXT NOT NULL CHECK (status IN ('PRESENT', 'UNSEEN', 'CONSUMED', 'WASTED')),

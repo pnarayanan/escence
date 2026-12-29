@@ -66,13 +66,13 @@ Offline tests and replay require no API keys. For live scans, copy `.env.example
 
 ```bash
 # Gemini (default provider)
-uv run python -m escence.cli scan path/to/video.mp4 --tier routine
+uv run python -m escence.cli scan path/to/video.mp4 --location fridge --tier routine
 
 # Glimpse comparison run
-uv run python -m escence.cli scan path/to/video.mov --provider glimpse --tier routine
+uv run python -m escence.cli scan path/to/video.mov --location pantry --provider glimpse --tier routine
 
 # Optional narration note
-uv run python -m escence.cli scan path/to/video.mp4 --tier routine --note "Finished the spinach"
+uv run python -m escence.cli scan path/to/video.mp4 --location counter --tier routine --note "Finished the spinach"
 ```
 
 Each run writes `data/scans/<scan_id>/raw_response.json`, records scan and usage rows in `data/escence.db`, and prints detected items with expiry estimates and storage tips.
@@ -109,13 +109,14 @@ uv run python -m escence.api
 # Interactive docs: http://127.0.0.1:8000/docs
 ```
 
-The web UI supports phone video capture/upload, recent scans with uploaded-video
-preview, inventory viewing, a daily `UNSEEN` / expiring-soon check, and per-item
-`Still here`, `Consumed`, and `Wasted` actions.
+The web UI supports phone video capture/upload, a required storage-location
+picker, recent scans with uploaded-video preview, inventory viewing, a daily
+`UNSEEN` / expiring-soon check, and per-item `Still here`, `Consumed`, and
+`Wasted` actions.
 
 Available endpoints:
 
-- `POST /scans` — multipart video upload (`video`, optional `tier`, `provider`, `note`)
+- `POST /scans` — multipart video upload (`video`, required `location`, optional `tier`, `provider`, `note`)
 - `GET /scans` — recent scans newest-first, optional `?limit=20`
 - `GET /scans/{scan_id}/video` — stream the uploaded video for a scan
 - `GET /inventory` — list inventory, optional `?status=UNSEEN`

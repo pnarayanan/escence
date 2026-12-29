@@ -68,6 +68,7 @@ def build_scan_prompt(request: ScanRequest, *, include_json_schema: bool = False
         "and record a short warning instead of failing.",
         "",
         f"scan_id: {request.scan_id}",
+        f"scanned_location: {request.location.value}",
         f"existing_inventory_json: {json.dumps(compact_items, ensure_ascii=True)}",
     ]
     if request.narration_notes:

@@ -1,6 +1,7 @@
 const scanForm = document.getElementById("scan-form");
 const videoInput = document.getElementById("video-input");
 const fileName = document.getElementById("file-name");
+const locationSelect = document.getElementById("location-select");
 const providerSelect = document.getElementById("provider-select");
 const tierSelect = document.getElementById("tier-select");
 const noteInput = document.getElementById("note-input");
@@ -84,11 +85,12 @@ function renderItem(item) {
   const resolved = item.status === "CONSUMED" || item.status === "WASTED";
   const meta = [
     `expires ${escapeHtml(formatValue(item.expires_at))}`,
+    `location ${escapeHtml(formatValue(item.storage_location))}`,
     `storage ${escapeHtml(formatValue(item.storage_tip))}`,
     `missed ${escapeHtml(item.missed_scans ?? 0)}`,
   ];
-  if (item.location) {
-    meta.push(`location ${escapeHtml(item.location)}`);
+  if (item.position_note) {
+    meta.push(`position ${escapeHtml(item.position_note)}`);
   }
   if (item.quantity_note) {
     meta.push(`qty ${escapeHtml(item.quantity_note)}`);
@@ -130,6 +132,9 @@ function renderScans(scans) {
     .map((scan) => {
       const created = scan.created_at ? new Date(scan.created_at).toLocaleString() : "unknown";
       const meta = [`tier ${escapeHtml(scan.tier)}`, `started ${escapeHtml(created)}`];
+      if (scan.location) {
+        meta.unshift(`location ${escapeHtml(scan.location)}`);
+      }
       const videoUrl = `/scans/${encodeURIComponent(scan.scan_id)}/video`;
       const errorHtml = scan.error
         ? `<div class="meta scan-error">${escapeHtml(scan.error)}</div>`
@@ -166,7 +171,7 @@ function renderScanResult(data) {
   const rows = observations
     .map((obs) => {
       const meta = [];
-      if (obs.location) meta.push(`location ${escapeHtml(obs.location)}`);
+      if (obs.location) meta.push(`position ${escapeHtml(obs.location)}`);
       if (obs.quantity_note) meta.push(`qty ${escapeHtml(obs.quantity_note)}`);
       if (obs.observed_expires_at) meta.push(`label date ${escapeHtml(obs.observed_expires_at)}`);
       if (obs.confidence !== null && obs.confidence !== undefined) {
@@ -254,8 +259,14 @@ scanForm.addEventListener("submit", async (event) => {
     return;
   }
 
+  if (!locationSelect.value) {
+    scanStatus.textContent = "Choose a storage location first.";
+    scanStatus.className = "status error visible";
+    return;
+  }
   const formData = new FormData();
   formData.append("video", file);
+  formData.append("location", locationSelect.value);
   formData.append("tier", tierSelect.value);
   if (providerSelect.value) {
     formData.append("provider", providerSelect.value);

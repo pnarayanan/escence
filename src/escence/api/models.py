@@ -10,6 +10,7 @@ from escence.schemas import (
     ObservedItem,
     ScanStatus,
     ScanTier,
+    StorageLocation,
 )
 
 
@@ -19,6 +20,7 @@ class ScanResponse(BaseModel):
     scan_id: str
     status: ScanStatus
     tier: ScanTier
+    location: StorageLocation | None = None
     provider: str
     model: str
     video_path: str

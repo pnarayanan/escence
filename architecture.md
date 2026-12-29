@@ -36,9 +36,10 @@ Out of scope for v1 (schema fields remain compatible):
 1. **State passing:** send one video plus a compact JSON list of existing items (deterministic IDs such as `veg_tomato_01`, no DB timestamps).
 2. **Conservative occlusion** (implemented in `diff_engine.py`, not in the model prompt):
    - Seen -> `PRESENT` (reset `missed_scans = 0`).
-   - First miss -> `UNSEEN`.
-   - Second consecutive miss, empty spot, or narrated finish -> `CONSUMED`.
-   - Explicit user action can set `CONSUMED` or `WASTED` with `resolved_at`.
+   - Misses alone never consume an item; it stays `UNSEEN` and `missed_scans` keeps counting.
+   - Only an empty spot, narrated finish, or explicit user action resolves an item (`CONSUMED` or `WASTED` with `resolved_at`).
+   - Each scan covers one user-selected storage location; only items in that location can be missed.
+   - Empty-spot or narrated-finish signals apply only to the matching item ID, wherever it is stored.
 3. **Expiry dates:** use `observed_expires_at` when a label date is detected; otherwise compute `bought_at + preset_shelf_life_days`.
 4. **Audio degradation:** missing or failed transcription records a warning and does not fail the scan.
 5. **Tooling defaults:** web search tools are disabled on routine scans (`tools: []` on Glimpse).

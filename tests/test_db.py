@@ -7,7 +7,15 @@ from pathlib import Path
 import pytest
 
 from escence import db
-from escence.schemas import InventoryItem, ItemStatus, ScanRecord, ScanStatus, ScanTier, UsageLog
+from escence.schemas import (
+    InventoryItem,
+    ItemStatus,
+    ScanRecord,
+    ScanStatus,
+    ScanTier,
+    StorageLocation,
+    UsageLog,
+)
 
 
 @pytest.fixture
@@ -42,6 +50,7 @@ def test_scan_upsert_get_and_list(conn: sqlite3.Connection) -> None:
         scan_id="scan_001",
         video_path="data/scans/scan_001/video.mp4",
         tier=ScanTier.ROUTINE,
+        location=StorageLocation.FRIDGE,
         status=ScanStatus.PENDING,
         created_at=created,
     )
@@ -75,7 +84,8 @@ def test_inventory_item_expiry_fields_and_wasted_status(conn: sqlite3.Connection
         id="veg_tomato_01",
         name="Tomatoes",
         category="vegetable",
-        location="counter",
+        storage_location=StorageLocation.COUNTER,
+        position_note="counter",
         storage_tip="outside_dry",
         quantity_note="4 whole",
         status=ItemStatus.PRESENT,
@@ -106,7 +116,76 @@ def test_inventory_item_expiry_fields_and_wasted_status(conn: sqlite3.Connection
 
     prompt_dict = tomato.to_prompt_dict()
     assert prompt_dict["expires_at"] == "2027-01-08"
+    assert prompt_dict["storage_location"] == "counter"
+    assert prompt_dict["position_note"] == "counter"
     assert "created_at" not in prompt_dict
+
+
+def test_migrates_old_sqlite_schema_idempotently(tmp_path: Path) -> None:
+    db_path = tmp_path / "old.db"
+    old_connection = sqlite3.connect(db_path)
+    old_connection.executescript(
+        """
+        CREATE TABLE scans (
+            scan_id TEXT PRIMARY KEY,
+            video_path TEXT NOT NULL,
+            raw_response_path TEXT,
+            tier TEXT NOT NULL,
+            status TEXT NOT NULL,
+            transcript TEXT,
+            warnings TEXT NOT NULL DEFAULT '[]',
+            error TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE inventory_items (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            category TEXT,
+            location TEXT,
+            storage_tip TEXT,
+            quantity_note TEXT,
+            status TEXT NOT NULL,
+            missed_scans INTEGER NOT NULL DEFAULT 0,
+            last_seen_scan_id TEXT,
+            bought_at TEXT NOT NULL,
+            expires_at TEXT,
+            resolved_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        INSERT INTO inventory_items (
+            id, name, location, status, missed_scans, bought_at, created_at, updated_at
+        ) VALUES (
+            'veg_tomato_01', 'Tomatoes', 'old model location', 'PRESENT', 1,
+            '2026-12-20', '2026-12-20T00:00:00+00:00', '2026-12-20T00:00:00+00:00'
+        );
+        """
+    )
+    old_connection.commit()
+    old_connection.close()
+
+    connection = db.connect(db_path)
+    try:
+        db.init_db(connection)
+        db.init_db(connection)
+        item_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(inventory_items)").fetchall()
+        }
+        scan_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(scans)").fetchall()
+        }
+        assert {"storage_location", "position_note"}.issubset(item_columns)
+        assert "location" not in item_columns
+        assert "location" in scan_columns
+
+        item = db.get_item(connection, "veg_tomato_01")
+        assert item is not None
+        assert item.position_note == "old model location"
+        assert item.storage_location is None
+        assert item.missed_scans == 1
+    finally:
+        connection.close()
 
 
 def test_usage_log_and_foreign_key_constraints(conn: sqlite3.Connection) -> None:

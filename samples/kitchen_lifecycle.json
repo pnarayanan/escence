@@ -5,11 +5,12 @@
     {
       "scan_id": "sample_kitchen_01",
       "provider": "glimpse",
+      "location": "counter",
       "raw_response": {
         "choices": [
           {
             "message": {
-              "content": "```json\n{\n  \"observations\": [\n    {\n      \"item_id\": null,\n      \"name\": \"Bananas\",\n      \"category\": \"fruit\",\n      \"location\": \"counter\",\n      \"quantity_note\": \"1 bunch\",\n      \"seen\": true,\n      \"empty_spot\": false,\n      \"narrated_finished\": false,\n      \"observed_expires_at\": null,\n      \"confidence\": 0.9,\n      \"notes\": null\n    }\n  ],\n  \"transcript\": null,\n  \"audio_available\": true,\n  \"warnings\": []\n}\n```"
+              "content": "```json\n{\n  \"observations\": [\n    {\n      \"item_id\": null,\n      \"name\": \"Bananas\",\n      \"category\": \"fruit\",\n      \"location\": \"counter\",\n      \"quantity_note\": \"1 bunch\",\n      \"seen\": true,\n      \"empty_spot\": false,\n      \"narrated_finished\": false,\n      \"observed_expires_at\": null,\n      \"confidence\": 0.9,\n      \"notes\": null\n    },\n    {\n      \"item_id\": null,\n      \"name\": \"Milk\",\n      \"category\": \"dairy\",\n      \"location\": \"counter\",\n      \"quantity_note\": \"1 carton\",\n      \"seen\": true,\n      \"empty_spot\": false,\n      \"narrated_finished\": false,\n      \"observed_expires_at\": null,\n      \"confidence\": 0.9,\n      \"notes\": null\n    }\n  ],\n  \"transcript\": null,\n  \"audio_available\": true,\n  \"warnings\": []\n}\n```"
             }
           }
         ]
@@ -18,11 +19,12 @@
     {
       "scan_id": "sample_kitchen_02",
       "provider": "glimpse",
+      "location": "counter",
       "raw_response": {
         "choices": [
           {
             "message": {
-              "content": "{\"observations\": [], \"transcript\": null, \"audio_available\": true, \"warnings\": []}"
+              "content": "{\"observations\": [{\"item_id\": \"dairy_milk_01\", \"name\": \"Milk\", \"category\": \"dairy\", \"seen\": true}], \"transcript\": null, \"audio_available\": true, \"warnings\": []}"
             }
           }
         ]
@@ -31,11 +33,26 @@
     {
       "scan_id": "sample_kitchen_03",
       "provider": "glimpse",
+      "location": "counter",
       "raw_response": {
         "choices": [
           {
             "message": {
-              "content": "{\"observations\": [], \"transcript\": null, \"audio_available\": true, \"warnings\": []}"
+              "content": "{\"observations\": [{\"item_id\": \"dairy_milk_01\", \"name\": \"Milk\", \"category\": \"dairy\", \"seen\": true}], \"transcript\": null, \"audio_available\": true, \"warnings\": []}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scan_id": "sample_kitchen_04",
+      "provider": "glimpse",
+      "location": "counter",
+      "raw_response": {
+        "choices": [
+          {
+            "message": {
+              "content": "{\"observations\": [{\"item_id\": \"dairy_milk_01\", \"name\": \"Milk\", \"category\": \"dairy\", \"seen\": true}], \"transcript\": null, \"audio_available\": true, \"warnings\": []}"
             }
           }
         ]
@@ -47,11 +64,22 @@
       "id": "fruit_banana_01",
       "name": "Bananas",
       "category": "fruit",
-      "status": "CONSUMED",
-      "missed_scans": 2,
+      "status": "UNSEEN",
+      "missed_scans": 3,
+      "storage_location": "counter",
       "storage_tip": "outside_dry",
       "expires_at": "2027-01-01",
-      "resolved_at": "2026-12-25"
+      "resolved_at": null
+    },
+    {
+      "id": "dairy_milk_01",
+      "name": "Milk",
+      "category": "dairy",
+      "status": "PRESENT",
+      "missed_scans": 0,
+      "storage_location": "counter",
+      "storage_tip": "fridge",
+      "expires_at": "2027-01-01"
     }
   ]
 }

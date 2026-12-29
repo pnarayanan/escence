@@ -16,6 +16,7 @@ from escence.schemas import (
     ScanResult,
     ScanStatus,
     ScanTier,
+    StorageLocation,
     UsageLog,
     today_utc,
 )
@@ -48,6 +49,8 @@ def test_post_scans_saves_upload_and_returns_response(
             id="veg_spinach_01",
             name="Spinach",
             category="vegetable",
+            storage_location=kwargs["location"],
+            position_note="crisper",
             status=ItemStatus.PRESENT,
             bought_at=today,
             expires_at=today + timedelta(days=5),
@@ -58,6 +61,7 @@ def test_post_scans_saves_upload_and_returns_response(
             video_path=str(video_path),
             raw_response_path=str(tmp_path / "raw_response.json"),
             tier=kwargs["tier"],
+            location=kwargs["location"],
             status=ScanStatus.COMPLETED,
         )
         usage = UsageLog(
@@ -91,23 +95,32 @@ def test_post_scans_saves_upload_and_returns_response(
     response = client.post(
         "/scans",
         files={"video": ("fridge.mov", b"fake-video-bytes", "video/quicktime")},
-        data={"tier": "routine", "provider": "glimpse", "note": "hello"},
+        data={
+            "location": "fridge",
+            "tier": "routine",
+            "provider": "glimpse",
+            "note": "hello",
+        },
     )
 
     assert response.status_code == 200
     body = response.json()
     assert captured["content"] == b"fake-video-bytes"
     assert captured["path"].parent == tmp_path / "uploads"
+    assert captured["kwargs"]["location"] is StorageLocation.FRIDGE
     assert captured["kwargs"]["tier"] is ScanTier.ROUTINE
     assert captured["kwargs"]["provider"] == "glimpse"
     assert captured["kwargs"]["note"] == "hello"
     assert body["scan_id"] == "scan_api_test"
     assert body["status"] == "COMPLETED"
+    assert body["location"] == "fridge"
     assert body["provider"] == "glimpse"
     assert body["model"] == "glimpse"
     assert body["raw_response_path"] == str(tmp_path / "raw_response.json")
     assert body["observations"][0]["name"] == "Spinach"
     assert body["items"][0]["id"] == "veg_spinach_01"
+    assert body["items"][0]["storage_location"] == "fridge"
+    assert body["items"][0]["position_note"] == "crisper"
 
 
 def test_post_scans_rejects_unsupported_upload_type(
@@ -120,9 +133,23 @@ def test_post_scans_rejects_unsupported_upload_type(
     response = client.post(
         "/scans",
         files={"video": ("notes.txt", b"not a video", "text/plain")},
+        data={"location": "fridge"},
     )
 
     assert response.status_code == 415
+
+    missing_location = client.post(
+        "/scans",
+        files={"video": ("fridge.mp4", b"fake", "video/mp4")},
+    )
+    assert missing_location.status_code == 422
+
+    invalid_location = client.post(
+        "/scans",
+        files={"video": ("fridge.mp4", b"fake", "video/mp4")},
+        data={"location": "garage"},
+    )
+    assert invalid_location.status_code == 422
 
 
 def test_post_scans_maps_provider_failure_to_502(
@@ -140,6 +167,7 @@ def test_post_scans_maps_provider_failure_to_502(
     response = client.post(
         "/scans",
         files={"video": ("fridge.mp4", b"fake-video", "video/mp4")},
+        data={"location": "fridge"},
     )
 
     assert response.status_code == 502
@@ -154,6 +182,7 @@ def test_web_ui_is_served() -> None:
     assert "Escence" in index.text
     assert 'capture="environment"' in index.text
     assert "Recent scans" in index.text
+    assert 'id="location-select"' in index.text
 
     script = client.get("/static/app.js")
     assert script.status_code == 200
@@ -180,6 +209,7 @@ def test_scans_list_and_video_endpoint(
             scan_id="scan_old",
             video_path=str(old_video),
             tier=ScanTier.ROUTINE,
+            location=StorageLocation.FRIDGE,
             status=ScanStatus.COMPLETED,
             created_at=datetime(2026, 12, 27, 12, 0, tzinfo=UTC),
         ),

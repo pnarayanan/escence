@@ -5,7 +5,7 @@ from pathlib import Path
 
 from escence.adapters.base import ScanAdapter
 from escence.presets import estimate_expiry
-from escence.schemas import ScanTier, today_utc
+from escence.schemas import ScanTier, StorageLocation, today_utc
 from escence.service import ScanOutcome, run_scan
 
 
@@ -30,7 +30,7 @@ def _print_outcome(outcome: ScanOutcome) -> None:
         tip_str = storage_tip or "unknown"
         parts = [obs.name, f"expires={exp_str}", f"storage={tip_str}"]
         if obs.location:
-            parts.append(f"location={obs.location}")
+            parts.append(f"position={obs.location}")
         if obs.quantity_note:
             parts.append(f"qty={obs.quantity_note}")
         if obs.confidence is not None:
@@ -49,15 +49,24 @@ def _print_outcome(outcome: ScanOutcome) -> None:
     for item in outcome.items:
         expires = item.expires_at.isoformat() if item.expires_at else "unknown"
         storage = item.storage_tip or "unknown"
-        print(
-            f"- {item.id} | {item.name} | status={item.status.value} | "
-            f"missed={item.missed_scans} | expires={expires} | storage={storage}"
-        )
+        parts = [
+            item.id,
+            item.name,
+            f"status={item.status.value}",
+            f"missed={item.missed_scans}",
+        ]
+        if item.storage_location:
+            parts.append(f"storage_location={item.storage_location.value}")
+        if item.position_note:
+            parts.append(f"position={item.position_note}")
+        parts.extend([f"expires={expires}", f"storage={storage}"])
+        print(f"- {' | '.join(parts)}")
 
 
 def run_single_scan(
     video_path: Path,
     *,
+    location: StorageLocation,
     tier: ScanTier = ScanTier.ROUTINE,
     provider: str | None = None,
     note: str | None = None,
@@ -67,6 +76,7 @@ def run_single_scan(
     """Run one live scan through the shared service layer and print a summary."""
     outcome = run_scan(
         video_path,
+        location=location,
         tier=tier,
         provider=provider,
         note=note,
@@ -91,6 +101,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Override provider from config.yaml (uses fallbacks.<provider>_<tier>)",
     )
     scan_parser.add_argument(
+        "--location",
+        required=True,
+        choices=[loc.value for loc in StorageLocation],
+        help="Storage location covered by this scan",
+    )
+    scan_parser.add_argument(
         "--tier",
         choices=[t.value for t in ScanTier],
         default=ScanTier.ROUTINE.value,
@@ -103,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "scan":
         run_single_scan(
             args.video,
+            location=StorageLocation(args.location),
             tier=ScanTier(args.tier),
             provider=args.provider,
             note=args.note,

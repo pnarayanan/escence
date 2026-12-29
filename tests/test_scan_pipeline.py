@@ -15,7 +15,15 @@ from escence.adapters.registry import resolve_tier_config
 from escence.cli import run_single_scan
 from escence.config import TierConfig, load_config, load_dotenv
 from escence.presets import estimate_expiry, lookup_preset
-from escence.schemas import ItemStatus, ScanRequest, ScanStatus, ScanTier, today_utc
+from escence.schemas import (
+    InventoryItem,
+    ItemStatus,
+    ScanRequest,
+    ScanStatus,
+    ScanTier,
+    StorageLocation,
+    today_utc,
+)
 
 
 class _FakeGeminiClient:
@@ -122,7 +130,12 @@ def test_gemini_adapter_uploads_sets_fps_cleans_up_and_logs_tokens() -> None:
         }
     )
     adapter = GeminiAdapter(client=fake, poll_seconds=0.0)
-    req = ScanRequest(scan_id="scan_test", video_path="clip.mp4", tier=ScanTier.ROUTINE)
+    req = ScanRequest(
+        scan_id="scan_test",
+        video_path="clip.mp4",
+        tier=ScanTier.ROUTINE,
+        location=StorageLocation.FRIDGE,
+    )
     tier_cfg = TierConfig(provider="gemini", model="gemini-2.5-flash", video_fps=1.0)
 
     out = adapter.run_scan(req, tier_cfg)
@@ -170,6 +183,7 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
     )
     raw_path = run_single_scan(
         video,
+        location=StorageLocation.FRIDGE,
         note="fresh bag",
         config_path=str(Path(__file__).resolve().parent.parent / "config.yaml"),
         adapter=GeminiAdapter(client=fake, poll_seconds=0.0),
@@ -195,17 +209,20 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
         assert items[0].last_seen_scan_id == scans[0].scan_id
         assert items[0].expires_at == today_utc() + timedelta(days=5)
         assert items[0].storage_tip == "fridge"
+        assert items[0].storage_location is StorageLocation.FRIDGE
+        assert items[0].position_note == "crisper"
     finally:
         conn.close()
 
     stdout = capsys.readouterr().out
     assert "Spinach" in stdout
     assert "storage=fridge" in stdout
-    assert "location=crisper" in stdout
+    assert "position=crisper" in stdout
     assert "qty=1 bag" in stdout
     assert "conf=0.92" in stdout
     assert "notes=fresh bag" in stdout
     assert "veg_spinach_01 | Spinach | status=PRESENT" in stdout
+    assert "storage_location=fridge" in stdout
 
 
 def test_cli_persists_item_state_transitions_across_scans(
@@ -220,7 +237,7 @@ def test_cli_persists_item_state_transitions_across_scans(
     monkeypatch.setenv("ESCENCE_DB_PATH", str(db_path))
     monkeypatch.setenv("ESCENCE_SCANS_DIR", str(scans_dir))
 
-    scan_ids = iter(["scan_test_01", "scan_test_02", "scan_test_03"])
+    scan_ids = iter(["scan_test_01", "scan_test_02", "scan_test_03", "scan_test_04"])
     monkeypatch.setattr("escence.service._make_scan_id", lambda now=None: next(scan_ids))
 
     payloads = iter(
@@ -231,6 +248,27 @@ def test_cli_persists_item_state_transitions_across_scans(
                         "item_id": None,
                         "name": "Spinach",
                         "category": "vegetable",
+                        "location": "crisper",
+                        "seen": True,
+                    },
+                    {
+                        "item_id": None,
+                        "name": "Eggs",
+                        "category": "dairy",
+                        "location": "middle shelf",
+                        "seen": True,
+                    },
+                ],
+                "transcript": None,
+                "audio_available": True,
+                "warnings": [],
+            },
+            {
+                "observations": [
+                    {
+                        "item_id": "dairy_egg_01",
+                        "name": "Eggs",
+                        "category": "dairy",
                         "seen": True,
                     }
                 ],
@@ -239,13 +277,27 @@ def test_cli_persists_item_state_transitions_across_scans(
                 "warnings": [],
             },
             {
-                "observations": [],
+                "observations": [
+                    {
+                        "item_id": "dairy_egg_01",
+                        "name": "Eggs",
+                        "category": "dairy",
+                        "seen": True,
+                    }
+                ],
                 "transcript": None,
                 "audio_available": True,
                 "warnings": [],
             },
             {
-                "observations": [],
+                "observations": [
+                    {
+                        "item_id": "dairy_egg_01",
+                        "name": "Eggs",
+                        "category": "dairy",
+                        "seen": True,
+                    }
+                ],
                 "transcript": None,
                 "audio_available": True,
                 "warnings": [],
@@ -254,10 +306,11 @@ def test_cli_persists_item_state_transitions_across_scans(
     )
     config_path = str(Path(__file__).resolve().parent.parent / "config.yaml")
 
-    for _ in range(3):
+    for _ in range(4):
         fake = _FakeGeminiClient(next(payloads))
         run_single_scan(
             video,
+            location=StorageLocation.FRIDGE,
             config_path=config_path,
             adapter=GeminiAdapter(client=fake, poll_seconds=0.0),
         )
@@ -266,18 +319,102 @@ def test_cli_persists_item_state_transitions_across_scans(
     try:
         items = db.list_items(conn)
         scans = db.list_scans(conn)
-        assert len(scans) == 3
-        assert len(items) == 1
-        assert items[0].id == "veg_spinach_01"
-        assert items[0].status == ItemStatus.CONSUMED
-        assert items[0].missed_scans == 2
-        assert items[0].resolved_at is not None
+        by_id = {item.id: item for item in items}
+        assert len(scans) == 4
+        assert len(items) == 2
+        assert by_id["veg_spinach_01"].status is ItemStatus.UNSEEN
+        assert by_id["veg_spinach_01"].missed_scans == 3
+        assert by_id["veg_spinach_01"].resolved_at is None
+        assert by_id["dairy_egg_01"].status is ItemStatus.PRESENT
     finally:
         conn.close()
 
     stdout = capsys.readouterr().out
     assert "status=UNSEEN" in stdout
-    assert "status=CONSUMED" in stdout
+
+
+def test_cli_sends_active_items_with_locations_and_shows_diff_warnings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    video = tmp_path / "fridge.mp4"
+    video.write_bytes(b"fake-mp4")
+    db_path = tmp_path / "escence.db"
+    scans_dir = tmp_path / "scans"
+    monkeypatch.setenv("ESCENCE_DB_PATH", str(db_path))
+    monkeypatch.setenv("ESCENCE_SCANS_DIR", str(scans_dir))
+
+    conn = db.connect(db_path)
+    db.init_db(conn)
+    db.upsert_item(
+        conn,
+        InventoryItem(
+            id="veg_spinach_01",
+            name="Spinach",
+            category="vegetable",
+            storage_location=StorageLocation.FRIDGE,
+            status=ItemStatus.PRESENT,
+            bought_at=today_utc(),
+        ),
+    )
+    db.upsert_item(
+        conn,
+        InventoryItem(
+            id="pantry_rice_01",
+            name="Rice",
+            category="pantry",
+            storage_location=StorageLocation.PANTRY,
+            status=ItemStatus.UNSEEN,
+            missed_scans=1,
+            bought_at=today_utc(),
+        ),
+    )
+    db.upsert_item(
+        conn,
+        InventoryItem(
+            id="item_old_01",
+            name="Old item",
+            storage_location=StorageLocation.FRIDGE,
+            status=ItemStatus.CONSUMED,
+            bought_at=today_utc(),
+        ),
+    )
+    conn.close()
+
+    fake = _FakeGeminiClient(
+        {
+            "observations": [],
+            "transcript": None,
+            "audio_available": True,
+            "warnings": [],
+        }
+    )
+    run_single_scan(
+        video,
+        location=StorageLocation.FRIDGE,
+        config_path=str(Path(__file__).resolve().parent.parent / "config.yaml"),
+        adapter=GeminiAdapter(client=fake, poll_seconds=0.0),
+    )
+
+    prompt = fake.last_contents[1]
+    assert "scanned_location: fridge" in prompt
+    assert '"storage_location": "fridge"' in prompt
+    assert '"storage_location": "pantry"' in prompt
+    assert "Rice" in prompt
+    assert "Old item" not in prompt
+
+    stdout = capsys.readouterr().out
+    assert "No usable observations" in stdout
+
+    conn = db.connect(db_path)
+    try:
+        items = db.get_item(conn, "veg_spinach_01")
+        assert items is not None
+        assert items.status is ItemStatus.PRESENT
+        assert items.missed_scans == 0
+    finally:
+        conn.close()
 
 
 def test_glimpse_adapter_uploads_polls_disables_tools_and_parses_fenced_json(
@@ -341,7 +478,12 @@ def test_glimpse_adapter_uploads_polls_disables_tools_and_parses_fenced_json(
         adapter = GlimpseAdapter(http_client=http_client, poll_seconds=0.0)
         cfg = load_config(Path(__file__).resolve().parent.parent / "config.yaml")
         tier_cfg = resolve_tier_config(cfg.tiers, cfg.fallbacks, ScanTier.ROUTINE, "glimpse")
-        req = ScanRequest(scan_id="scan_glimpse", video_path=str(video), tier=ScanTier.ROUTINE)
+        req = ScanRequest(
+            scan_id="scan_glimpse",
+            video_path=str(video),
+            tier=ScanTier.ROUTINE,
+            location=StorageLocation.FRIDGE,
+        )
         out = adapter.run_scan(req, tier_cfg)
 
     assert poll_count == 1

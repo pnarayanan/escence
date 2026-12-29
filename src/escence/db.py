@@ -29,9 +29,39 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
 
 
 def init_db(conn: sqlite3.Connection) -> None:
-    """Create tables and indexes idempotently from schema.sql."""
+    """Create tables/indexes and apply small idempotent SQLite migrations."""
     conn.executescript(load_schema_sql())
+    migrate_db(conn)
     conn.execute("PRAGMA foreign_keys = ON;")
+
+
+def migrate_db(conn: sqlite3.Connection) -> None:
+    """Apply the small M1 schema migration to existing local databases."""
+    tables = {
+        row["name"]
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+    }
+    with conn:
+        if "inventory_items" in tables:
+            item_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(inventory_items)").fetchall()
+            }
+            if "location" in item_columns and "position_note" not in item_columns:
+                conn.execute(
+                    "ALTER TABLE inventory_items RENAME COLUMN location TO position_note"
+                )
+            if "storage_location" not in item_columns:
+                conn.execute("ALTER TABLE inventory_items ADD COLUMN storage_location TEXT")
+        if "scans" in tables:
+            scan_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(scans)").fetchall()
+            }
+            if "location" not in scan_columns:
+                conn.execute("ALTER TABLE scans ADD COLUMN location TEXT")
 
 
 def _row_to_scan(row: sqlite3.Row) -> ScanRecord:
@@ -40,6 +70,7 @@ def _row_to_scan(row: sqlite3.Row) -> ScanRecord:
         video_path=row["video_path"],
         raw_response_path=row["raw_response_path"],
         tier=row["tier"],
+        location=row["location"],
         status=row["status"],
         transcript=row["transcript"],
         warnings=json.loads(row["warnings"]),
@@ -53,7 +84,8 @@ def _row_to_item(row: sqlite3.Row) -> InventoryItem:
         id=row["id"],
         name=row["name"],
         category=row["category"],
-        location=row["location"],
+        storage_location=row["storage_location"],
+        position_note=row["position_note"],
         storage_tip=row["storage_tip"],
         quantity_note=row["quantity_note"],
         status=row["status"],
@@ -92,14 +124,15 @@ def upsert_scan(conn: sqlite3.Connection, scan: ScanRecord) -> ScanRecord:
         conn.execute(
             """
             INSERT INTO scans (
-                scan_id, video_path, raw_response_path, tier, status,
+                scan_id, video_path, raw_response_path, tier, location, status,
                 transcript, warnings, error, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(scan_id) DO UPDATE SET
                 video_path = excluded.video_path,
                 raw_response_path = excluded.raw_response_path,
                 tier = excluded.tier,
+                location = excluded.location,
                 status = excluded.status,
                 transcript = excluded.transcript,
                 warnings = excluded.warnings,
@@ -110,6 +143,7 @@ def upsert_scan(conn: sqlite3.Connection, scan: ScanRecord) -> ScanRecord:
                 scan.video_path,
                 scan.raw_response_path,
                 scan.tier.value,
+                scan.location.value if scan.location else None,
                 scan.status.value,
                 scan.transcript,
                 json.dumps(scan.warnings),
@@ -138,15 +172,16 @@ def upsert_item(conn: sqlite3.Connection, item: InventoryItem) -> InventoryItem:
         conn.execute(
             """
             INSERT INTO inventory_items (
-                id, name, category, location, storage_tip, quantity_note, status,
-                missed_scans, last_seen_scan_id, bought_at, expires_at, resolved_at,
-                created_at, updated_at
+                id, name, category, storage_location, position_note, storage_tip,
+                quantity_note, status, missed_scans, last_seen_scan_id, bought_at,
+                expires_at, resolved_at, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 category = excluded.category,
-                location = excluded.location,
+                storage_location = excluded.storage_location,
+                position_note = excluded.position_note,
                 storage_tip = excluded.storage_tip,
                 quantity_note = excluded.quantity_note,
                 status = excluded.status,
@@ -161,7 +196,8 @@ def upsert_item(conn: sqlite3.Connection, item: InventoryItem) -> InventoryItem:
                 item.id,
                 item.name,
                 item.category,
-                item.location,
+                item.storage_location.value if item.storage_location else None,
+                item.position_note,
                 item.storage_tip,
                 item.quantity_note,
                 item.status.value,

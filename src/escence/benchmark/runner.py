@@ -18,7 +18,7 @@ from escence.benchmark.models import (
     estimate_cost,
 )
 from escence.config import TierConfig
-from escence.schemas import ScanRequest, ScanTier
+from escence.schemas import ScanRequest, ScanTier, StorageLocation
 
 
 def _safe_token(value: str) -> str:
@@ -90,6 +90,7 @@ def run_benchmark(
     adapters: Mapping[str, ScanAdapter] | None = None,
     pricing: Mapping[str, TokenPricing] | None = None,
     note: str | None = None,
+    location: StorageLocation = StorageLocation.COUNTER,
     repeat: int = 1,
     progress: Callable[[BenchmarkProgress], None] | None = None,
 ) -> BenchmarkReport:
@@ -120,6 +121,7 @@ def run_benchmark(
                 request = ScanRequest(
                     scan_id=scan_id,
                     video_path=str(video),
+                    location=location,
                     tier=target.tier,
                     narration_notes=note,
                 )

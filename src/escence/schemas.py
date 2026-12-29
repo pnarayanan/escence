@@ -35,6 +35,13 @@ class ScanTier(StrEnum):
     REANALYZE = "reanalyze"
 
 
+class StorageLocation(StrEnum):
+    FRIDGE = "fridge"
+    FREEZER = "freezer"
+    PANTRY = "pantry"
+    COUNTER = "counter"
+
+
 class ScanStatus(StrEnum):
     PENDING = "PENDING"
     COMPLETED = "COMPLETED"
@@ -49,8 +56,11 @@ class InventoryItem(_EscenceModel):
     category: str | None = Field(
         default=None, description="e.g. vegetable in V1; cosmetics, electronics, or book later"
     )
-    location: str | None = Field(
-        default=None, description="Where the item was last seen, e.g. crisper, top_shelf, counter"
+    storage_location: StorageLocation | None = Field(
+        default=None, description="User-selected storage area: fridge, freezer, pantry, or counter"
+    )
+    position_note: str | None = Field(
+        default=None, description="Descriptive position text reported by the model"
     )
     storage_tip: str | None = Field(
         default=None, description="Recommended storage, e.g. fridge, outside_dry, outside_wet"
@@ -81,8 +91,10 @@ class InventoryItem(_EscenceModel):
         }
         if self.category:
             data["category"] = self.category
-        if self.location:
-            data["location"] = self.location
+        if self.storage_location:
+            data["storage_location"] = self.storage_location.value
+        if self.position_note:
+            data["position_note"] = self.position_note
         if self.quantity_note:
             data["quantity_note"] = self.quantity_note
         if self.expires_at:
@@ -115,6 +127,7 @@ class ScanRequest(_EscenceModel):
 
     scan_id: str = Field(..., min_length=1)
     video_path: str = Field(..., min_length=1)
+    location: StorageLocation
     tier: ScanTier = ScanTier.ROUTINE
     narration_notes: str | None = None
     inventory_items: list[InventoryItem] = Field(default_factory=list)
@@ -138,6 +151,7 @@ class ScanRecord(_EscenceModel):
     video_path: str = Field(..., min_length=1)
     raw_response_path: str | None = None
     tier: ScanTier = ScanTier.ROUTINE
+    location: StorageLocation | None = None
     status: ScanStatus = ScanStatus.PENDING
     transcript: str | None = None
     warnings: list[str] = Field(default_factory=list)

@@ -8,7 +8,7 @@ from typing import Any
 
 from escence.diff_engine import process_scan
 from escence.replay import scan_result_from_raw
-from escence.schemas import InventoryItem
+from escence.schemas import InventoryItem, StorageLocation
 
 
 def _item_to_dict(item: InventoryItem) -> dict[str, Any]:
@@ -16,6 +16,10 @@ def _item_to_dict(item: InventoryItem) -> dict[str, Any]:
         "id": item.id,
         "name": item.name,
         "category": item.category,
+        "storage_location": (
+            item.storage_location.value if item.storage_location else None
+        ),
+        "position_note": item.position_note,
         "status": item.status.value,
         "missed_scans": item.missed_scans,
         "storage_tip": item.storage_tip,
@@ -68,7 +72,15 @@ def run_fixture(fixture: dict[str, Any]) -> list[str]:
             step["raw_response"],
             scan_id,
         )
-        items = process_scan(items, scan_result, scan_id, today=today)
+        location = StorageLocation(step["location"])
+        diff = process_scan(
+            items,
+            scan_result,
+            scan_id,
+            location=location,
+            today=today,
+        )
+        items = diff.items
         if "expected_items" in step:
             errors.extend(_compare_items(items, step["expected_items"], f"step {index}"))
 

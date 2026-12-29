@@ -28,6 +28,16 @@
             <span id="file-name" class="file-name">No file selected</span>
             <input id="video-input" name="video" type="file" accept="video/*" capture="environment" required>
           </label>
+          <label>
+            Storage location
+            <select id="location-select" name="location" required>
+              <option value="" selected disabled>Select a location</option>
+              <option value="fridge">Fridge</option>
+              <option value="freezer">Freezer</option>
+              <option value="pantry">Pantry</option>
+              <option value="counter">Counter</option>
+            </select>
+          </label>
           <div class="grid two">
             <label>
               Provider

@@ -1,6 +1,7 @@
 """Deterministic rules for inventory state transitions."""
 
 import re
+from dataclasses import dataclass, field
 from datetime import date
 
 from escence.presets import estimate_expiry
@@ -9,9 +10,18 @@ from escence.schemas import (
     ItemStatus,
     ObservedItem,
     ScanResult,
+    StorageLocation,
     today_utc,
     utc_now,
 )
+
+
+@dataclass(slots=True)
+class DiffResult:
+    """Updated inventory items plus warnings raised by deterministic rules."""
+
+    items: list[InventoryItem]
+    warnings: list[str] = field(default_factory=list)
 
 
 def _slug(value: str) -> str:
@@ -50,80 +60,113 @@ def _make_item_id(obs: ObservedItem, used_ids: set[str]) -> str:
     return f"{base}_{suffix:02d}"
 
 
+def _is_resolved(item: InventoryItem) -> bool:
+    return item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED)
+
+
 def process_scan(
     current_items: list[InventoryItem],
     scan_result: ScanResult,
     scan_id: str,
     *,
+    location: StorageLocation,
     today: date | None = None,
-) -> list[InventoryItem]:
-    """
-    Applies deterministic rules to transition item states based on a new scan result.
-    Returns the updated list of inventory items.
+) -> DiffResult:
+    """Apply deterministic inventory rules for one scan covering a storage location.
 
     Rules:
-    1. **Seen** -> `PRESENT` (reset `missed_scans = 0`).
-    2. **First miss** -> `UNSEEN`.
-    3. **Second consecutive miss**, empty spot, or narrated finish -> `CONSUMED`.
-    4. **New items** found in scan are added as `PRESENT`.
+    1. Misses alone never consume an item; it stays `UNSEEN` and `missed_scans`
+       keeps counting.
+    2. Only items assigned to the scanned `location` can be missed.
+    3. `empty_spot` or `narrated_finished` on a valid `item_id` consumes that
+       item wherever it is stored.
+    4. A seen item becomes `PRESENT`, resets misses, and moves to the scanned
+       location.
+    5. New seen items are added in the scanned location. Seen observations with
+       a resolved or unknown `item_id` become new items with a warning.
+    6. A scan with no usable observations leaves inventory unchanged and
+       returns a warning.
     """
     current_date = today or today_utc()
-
-    observations_by_id: dict[str, ObservedItem] = {
-        obs.item_id: obs
-        for obs in scan_result.observations
-        if obs.item_id and obs.seen
+    warnings: list[str] = []
+    resolved_ids = {item.id for item in current_items if _is_resolved(item)}
+    active_ids = {item.id for item in current_items if not _is_resolved(item)}
+    observations_by_id = {
+        obs.item_id: obs for obs in scan_result.observations if obs.item_id
     }
-    new_observations = [
-        obs for obs in scan_result.observations if not obs.item_id and obs.seen
-    ]
+
+    new_observations: list[ObservedItem] = []
+    for obs in scan_result.observations:
+        if obs.item_id is None:
+            if obs.empty_spot or obs.narrated_finished:
+                warnings.append(
+                    "Ignored empty_spot/narrated_finished observation without item_id."
+                )
+            elif obs.seen:
+                new_observations.append(obs)
+            continue
+
+        if obs.item_id in active_ids:
+            continue
+
+        if obs.seen:
+            new_observations.append(obs)
+        elif obs.empty_spot or obs.narrated_finished:
+            warnings.append(
+                f"Ignored observation for unknown or resolved item_id '{obs.item_id}'."
+            )
+
+    has_actionable_existing = any(
+        obs.item_id in active_ids
+        and (obs.seen or obs.empty_spot or obs.narrated_finished)
+        for obs in scan_result.observations
+    )
+    if not new_observations and not has_actionable_existing:
+        if not warnings:
+            warnings.append("No usable observations in scan; inventory unchanged.")
+        return DiffResult(
+            items=[item.model_copy(deep=True) for item in current_items],
+            warnings=warnings,
+        )
 
     updated_items: list[InventoryItem] = []
-    scan_has_empty_spots = any(obs.empty_spot for obs in scan_result.observations)
-    scan_has_narrated_finish = any(obs.narrated_finished for obs in scan_result.observations)
 
     for current_item in current_items:
         item = current_item.model_copy(deep=True)
 
-        if item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED):
+        if _is_resolved(item):
             updated_items.append(item)
             continue
 
         obs = observations_by_id.get(item.id)
 
-        if obs:
-            if obs.empty_spot or obs.narrated_finished:
-                item.status = ItemStatus.CONSUMED
-                item.resolved_at = current_date
-            else:
-                item.status = ItemStatus.PRESENT
-                item.missed_scans = 0
-                item.last_seen_scan_id = scan_id
-
-                expires_at, storage_tip = estimate_expiry(
-                    name=item.name,
-                    bought_at=item.bought_at,
-                    observed_expires_at=obs.observed_expires_at,
-                )
-                if expires_at:
-                    item.expires_at = expires_at
-                if storage_tip:
-                    item.storage_tip = storage_tip
-
-                if obs.location:
-                    item.location = obs.location
-                if obs.quantity_note:
-                    item.quantity_note = obs.quantity_note
-
+        if obs and (obs.empty_spot or obs.narrated_finished):
+            item.status = ItemStatus.CONSUMED
+            item.resolved_at = current_date
             item.updated_at = utc_now()
-        else:
-            item.missed_scans += 1
+        elif obs and obs.seen:
+            item.status = ItemStatus.PRESENT
+            item.missed_scans = 0
+            item.last_seen_scan_id = scan_id
+            item.storage_location = location
+            if obs.location:
+                item.position_note = obs.location
 
-            if item.missed_scans >= 2 or scan_has_empty_spots or scan_has_narrated_finish:
-                item.status = ItemStatus.CONSUMED
-                item.resolved_at = current_date
-            else:
-                item.status = ItemStatus.UNSEEN
+            expires_at, storage_tip = estimate_expiry(
+                name=item.name,
+                bought_at=item.bought_at,
+                observed_expires_at=obs.observed_expires_at,
+            )
+            if expires_at:
+                item.expires_at = expires_at
+            if storage_tip:
+                item.storage_tip = storage_tip
+            if obs.quantity_note:
+                item.quantity_note = obs.quantity_note
+            item.updated_at = utc_now()
+        elif item.storage_location == location:
+            item.missed_scans += 1
+            item.status = ItemStatus.UNSEEN
             item.updated_at = utc_now()
 
         updated_items.append(item)
@@ -137,6 +180,13 @@ def process_scan(
         seen_new_keys.add(key)
 
         new_id = _make_item_id(obs, used_ids)
+        if obs.item_id is not None:
+            reason = "resolved" if obs.item_id in resolved_ids else "unknown"
+            warnings.append(
+                f"Seen observation for {reason} item_id '{obs.item_id}' "
+                f"created new item '{new_id}'."
+            )
+
         expires_at, storage_tip = estimate_expiry(
             name=obs.name,
             bought_at=current_date,
@@ -146,7 +196,8 @@ def process_scan(
             id=new_id,
             name=obs.name,
             category=obs.category,
-            location=obs.location,
+            storage_location=location,
+            position_note=obs.location,
             quantity_note=obs.quantity_note,
             status=ItemStatus.PRESENT,
             last_seen_scan_id=scan_id,
@@ -157,4 +208,4 @@ def process_scan(
         updated_items.append(new_item)
         used_ids.add(new_id)
 
-    return updated_items
+    return DiffResult(items=updated_items, warnings=warnings)

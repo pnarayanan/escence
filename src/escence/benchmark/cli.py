@@ -11,7 +11,7 @@ from escence.benchmark.models import BenchmarkProgress, TokenPricing
 from escence.benchmark.report import render_markdown, write_report
 from escence.benchmark.runner import build_targets, run_benchmark
 from escence.config import load_config, load_dotenv
-from escence.schemas import ScanTier
+from escence.schemas import ScanTier, StorageLocation
 
 
 def _parse_video_fps(value: str) -> str | float:
@@ -97,6 +97,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Number of runs per video/target combination",
     )
     parser.add_argument("--note", default=None, help="Optional narration note for each scan")
+    parser.add_argument(
+        "--location",
+        choices=[loc.value for loc in StorageLocation],
+        default=StorageLocation.COUNTER.value,
+        help="Storage location used for benchmark scan requests",
+    )
     parser.add_argument("--config", default=None, help="Path to config.yaml")
     parser.add_argument(
         "--pricing",
@@ -178,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
         adapters=adapters,
         pricing=pricing,
         note=args.note,
+        location=StorageLocation(args.location),
         repeat=args.repeat,
         progress=_print_progress,
     )
