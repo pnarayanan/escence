@@ -49,7 +49,8 @@ Out of scope for v1 (schema fields remain compatible):
 
 - **Models (`src/escence/schemas.py`):** Pydantic v2 contracts shared across adapters, transition logic, and storage.
 - **Storage (`src/escence/migrations/`, `src/escence/db.py`):** Postgres persistence behind household-scoped functions with row-level security returning Pydantic models.
-- **Config (`config.yaml`, `src/escence/config.py`):** Maps `routine`, `thorough`, and `reanalyze` tiers to provider adapters and sets local paths.
+- **Config (`config.yaml`, `src/escence/config.py`):** Maps `routine`, `thorough`, and `reanalyze` tiers to provider adapters, sets local paths, and defines server-side API limits/allowlists.
+- **Auth (`src/escence/auth.py`, `src/escence/admin.py`):** Validates OIDC claims, stores hashed sessions, claims single-use invites, and creates household memberships.
 - **Presets (`src/escence/presets.py`):** Shelf-life windows and storage tips for common vegetables, used when no label date is visible.
 - **Provider adapters (`src/escence/adapters/`):** Thin wrappers per model provider (Gemini first, then Elorian Glimpse) returning normalized `ScanResult`, raw JSON, and `UsageLog`.
 - **Transition logic and orchestration (planned):** Deterministic Python rules (`PRESENT` / `UNSEEN` / `CONSUMED` / `WASTED`), offline replay from `raw_response.json`, CLI runner, and FastAPI layer.

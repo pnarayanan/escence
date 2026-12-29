@@ -18,11 +18,13 @@ Early local prototype. The tested local path currently includes:
 
 - Gemini and Elorian Glimpse video adapters
 - Pydantic contracts, Postgres storage with household-scoped row-level security
+- Google OIDC sign-in, hashed server-side sessions, invite-only onboarding, and owner join invites
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with shelf-life presets and label-date override
 - Shared service layer for scan execution, inventory, resolution, and daily digest
 - Local FastAPI endpoints for scans, inventory, resolution, digest, and usage
-- Mobile-friendly web UI served by FastAPI for upload, daily checks, and item actions
+- Server-side provider/tier allowlist, upload size limits, safe API errors, and CSRF origin checks
+- Mobile-friendly web UI served by FastAPI with sign-in/out state
 - Offline replay fixtures and an evaluation CLI
 - Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
 - Offline tests, Ruff checks, and GitHub Actions CI
@@ -72,6 +74,42 @@ What the setup commands do:
 - `uv run python -m escence.api` uses the restricted app role via `DATABASE_URL`.
 
 Tests and replay require no API keys. For live scans, fill in `GEMINI_API_KEY` and/or `ELORIAN_API_KEY` in `.env`. Everything except `.env` is repo-driven, so a fresh machine only needs Python/`uv`, Docker, and the commands above. To reset local Postgres data, run `docker compose down -v` and repeat from `docker compose up`.
+
+### Sign-in and invites (local)
+
+The API and web UI use Google OIDC sign-in. In Google Cloud Console, create a Web application OAuth client with:
+
+- Authorized redirect URI: `http://127.0.0.1:8000/auth/callback`
+- Scopes: `openid`, `email`, `profile`
+
+Then set these values in `.env`:
+
+```bash
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+ESCENCE_APP_ORIGIN=http://127.0.0.1:8000
+ESCENCE_SESSION_SECRET=a-long-random-value
+```
+
+Create the first new-household invite from the operator CLI:
+
+```bash
+uv run python -m escence.admin create-invite --email you@example.com --kind new_household
+```
+
+Start the API with `uv run python -m escence.api`, open the printed invite URL, and sign in with Google. Claiming the invite creates the household, its four locations, and an owner membership.
+
+Household owners can create join-household invites through
+`POST /households/{household_id}/invites`, or locally through:
+
+```bash
+uv run python -m escence.admin create-invite \
+  --email friend@example.com \
+  --kind join_household \
+  --household-id <household-uuid>
+```
+
+The CLI scan command continues to use the seeded local household for local development. The API/web UI require a valid session cookie for all data endpoints, and state-changing requests require a matching `Origin` header. In production (`ESCENCE_ENV=production`), `/docs` and `/openapi.json` are disabled and session cookies are HTTPS-only.
 
 ### Live scan
 
@@ -125,17 +163,26 @@ picker, recent scans with uploaded-video preview, inventory viewing, a daily
 `UNSEEN` / expiring-soon check, and per-item `Still here`, `Consumed`, and
 `Wasted` actions.
 
-Available endpoints:
+Auth endpoints:
+
+- `GET /auth/login` — start Google OIDC sign-in, optional `?invite=<token>`
+- `GET /auth/callback` — OIDC callback
+- `GET /auth/needs-invite` — invite-required page
+- `POST /auth/logout` — revoke and clear the session
+- `GET /auth/me` — current user, household, and role
+
+Authenticated data endpoints:
 
 - `POST /scans` — multipart video upload (`video`, required `location`, optional `tier`, `provider`, `note`)
-- `GET /scans` — recent scans newest-first, optional `?limit=20`
+- `GET /scans` — recent safe scan summaries newest-first, optional `?limit=20`
 - `GET /scans/{scan_id}/video` — stream the uploaded video for a scan
 - `GET /inventory` — list inventory, optional `?status=UNSEEN`
 - `GET /digest` — daily `UNSEEN` / soon-to-expire summary, optional `?horizon_days=3`
 - `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date
 - `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses
 - `GET /usage` — usage telemetry, optional `?scan_id=...`
-- `GET /health`
+- `POST /households/{household_id}/invites` — owner creates a join-household invite
+- `GET /health` — public process health check
 
 For LAN access from a phone, bind to all interfaces:
 
@@ -152,14 +199,16 @@ ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 | `src/escence/migrations/` | Versioned Postgres schema and RLS SQL migrations |
 | `src/escence/migrate.py` | Migration runner CLI |
 | `src/escence/seed.py` | Local seeded user, household, and locations |
-| `src/escence/context.py` | Local development request context before sign-in |
+| `src/escence/context.py` | Local development request context |
+| `src/escence/auth.py` | OIDC claim validation, hashed sessions, and invite completion |
+| `src/escence/admin.py` | Operator CLI for invites |
 | `src/escence/presets.py` | Produce shelf-life windows and storage tips |
 | `src/escence/cli.py` | Single-video scan CLI |
 | `src/escence/adapters/gemini.py` | Gemini video adapter |
 | `src/escence/adapters/glimpse.py` | Elorian Glimpse video adapter |
 | `src/escence/adapters/registry.py` | Provider registry and tier/fallback resolution |
 | `src/escence/service.py` | Shared scan, inventory, resolution, digest, and usage service layer |
-| `src/escence/api/` | FastAPI application, request/response models, and static web UI |
+| `src/escence/api/` | FastAPI application, auth/session routes, request/response models, and static web UI |
 | `src/escence/diff_engine.py` | Deterministic inventory state transition rules |
 | `src/escence/replay.py` | Offline parsing of saved provider responses |
 | `src/escence/eval_cli.py` | Fixture replay and evaluation CLI |
@@ -178,6 +227,9 @@ ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 | `tests/test_benchmark.py` | Benchmark planning, runner, and report tests |
 | `tests/test_service.py` | Service-layer inventory, resolution, and digest tests |
 | `tests/test_api.py` | FastAPI endpoint and upload tests |
+| `tests/test_auth.py` | OIDC claims, sessions, and invite tests |
+| `tests/test_api_auth.py` | HTTP OIDC callback, CSRF, docs, and upload-limit tests |
+| `tests/test_api_isolation.py` | Route coverage and household isolation tests |
 | `architecture.md` | System design, constraints, and data model notes |
 | `plan.md` | Milestone checklist |
 
