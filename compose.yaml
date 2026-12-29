@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: escence_migrator
+      POSTGRES_PASSWORD: escence_migrator_dev
+      POSTGRES_DB: escence
+    ports:
+      - "5433:5432"
+    volumes:
+      - escence_pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U escence_migrator -d escence"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  escence_pgdata:
