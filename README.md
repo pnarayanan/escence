@@ -2,12 +2,12 @@
 
 A short-video inventory and expiry tracker for everyday items.
 
-Point a short video pan at a fridge, shelf, cabinet, or kitchen counter. Escence uses a video-capable model to notice what is there, then keeps item history with explicit Python rules: what was seen, what is running low, what was used, and what is likely to expire. The goal is a practical, inspectable local tool, not a black box that asks a model to remember your inventory.
+Point a short video pan at a fridge, shelf, cabinet, or kitchen counter. Escence uses a video-capable model to notice what is there, then keeps item history with explicit rules: what was seen, what is running low, what was used, and what is likely to expire. The goal is a practical, inspectable local tool, not a black box that asks a model to remember your inventory.
 
 ## Design ideas
 
 - **State is passed, not inferred.** Each scan sends one new video plus a compact list of existing items with stable IDs. The model observes; it does not own the inventory history.
-- **Models observe, Python decides.** `PRESENT`, `UNSEEN`, `CONSUMED`, and `WASTED` transitions are deterministic rules, so the same raw result can be replayed and tested.
+- **Models observe, the application decides.** `PRESENT`, `UNSEEN`, `CONSUMED`, and `WASTED` transitions are deterministic rules, so the same raw result can be replayed and tested.
 - **Expiry is grounded.** Visible use-by or sell-by dates override estimates; otherwise expiry comes from a shelf-life preset.
 - **Raw output is preserved.** Provider responses are saved as `raw_response.json`, with latency and token usage recorded in Postgres for offline replay and model comparison.
 - **Audio is optional.** Missing narration or transcription produces a warning instead of failing the scan.
