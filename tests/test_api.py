@@ -36,6 +36,7 @@ def _configure_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_post_scans_saves_upload_and_returns_response(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    auth_client,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
     captured: dict = {}
@@ -94,7 +95,7 @@ def test_post_scans_saves_upload_and_returns_response(
         )
 
     monkeypatch.setattr(service, "run_scan", fake_run_scan)
-    client = TestClient(create_app())
+    client = auth_client
 
     response = client.post(
         "/scans",
@@ -122,7 +123,9 @@ def test_post_scans_saves_upload_and_returns_response(
     assert body["location"] == "fridge"
     assert body["provider"] == "glimpse"
     assert body["model"] == "glimpse"
-    assert body["raw_response_path"] == str(tmp_path / "raw_response.json")
+    assert body["video_name"].endswith("_fridge.mov")
+    assert "raw_response_path" not in body
+    assert "video_path" not in body
     assert body["observations"][0]["name"] == "Spinach"
     assert body["items"][0]["id"] == item_id
     assert body["items"][0]["label"] == "veg_spinach_01"
@@ -133,9 +136,10 @@ def test_post_scans_saves_upload_and_returns_response(
 def test_post_scans_rejects_unsupported_upload_type(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    auth_client,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
-    client = TestClient(create_app())
+    client = auth_client
 
     response = client.post(
         "/scans",
@@ -162,6 +166,7 @@ def test_post_scans_rejects_unsupported_upload_type(
 def test_post_scans_maps_provider_failure_to_502(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    auth_client,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
 
@@ -169,7 +174,7 @@ def test_post_scans_maps_provider_failure_to_502(
         raise RuntimeError("provider down")
 
     monkeypatch.setattr(service, "run_scan", failing_run_scan)
-    client = TestClient(create_app())
+    client = auth_client
 
     response = client.post(
         "/scans",
@@ -178,7 +183,9 @@ def test_post_scans_maps_provider_failure_to_502(
     )
 
     assert response.status_code == 502
-    assert "provider down" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert detail == {"code": "scan_failed", "message": "Scan failed. Please try again."}
+    assert "provider down" not in response.text
 
 
 def test_web_ui_is_served() -> None:
@@ -203,6 +210,7 @@ def test_scans_list_and_video_endpoint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     admin_conn,
+    auth_client,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
     old_video = tmp_path / "old.mov"
@@ -237,11 +245,14 @@ def test_scans_list_and_video_endpoint(
         ),
     )
 
-    client = TestClient(create_app())
+    client = auth_client
     scans = client.get("/scans", params={"limit": 1})
     assert scans.status_code == 200
     assert [scan["scan_id"] for scan in scans.json()] == [new_scan_id]
-    assert scans.json()[0]["error"] == "provider timeout"
+    assert scans.json()[0]["error_code"] == "scan_failed"
+    assert "error" not in scans.json()[0]
+    assert "video_path" not in scans.json()[0]
+    assert scans.json()[0]["video_name"] == "new.mp4"
 
     all_scans = client.get("/scans")
     assert [scan["scan_id"] for scan in all_scans.json()] == [new_scan_id, old_scan_id]
@@ -258,6 +269,7 @@ def test_confirm_item_endpoint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     admin_conn,
+    auth_client,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
     spinach = InventoryItem(
@@ -281,7 +293,7 @@ def test_confirm_item_endpoint(
     db.upsert_item(admin_conn, LOCAL_HOUSEHOLD_ID, spinach)
     db.upsert_item(admin_conn, LOCAL_HOUSEHOLD_ID, apple)
 
-    client = TestClient(create_app())
+    client = auth_client
 
     confirmed = client.post(f"/inventory/{spinach.id}/confirm")
     assert confirmed.status_code == 200
@@ -296,6 +308,7 @@ def test_inventory_digest_resolve_and_usage_endpoints(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     admin_conn,
+    auth_client,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
     today = today_utc()
@@ -358,7 +371,7 @@ def test_inventory_digest_resolve_and_usage_endpoints(
         ),
     )
 
-    client = TestClient(create_app())
+    client = auth_client
 
     assert client.get("/health").json() == {"status": "ok"}
 

@@ -1,3 +1,7 @@
+const signInLink = document.getElementById("sign-in-link");
+const authUser = document.getElementById("auth-user");
+const authIdentity = document.getElementById("auth-identity");
+const signOutButton = document.getElementById("sign-out-button");
 const scanForm = document.getElementById("scan-form");
 const videoInput = document.getElementById("video-input");
 const fileName = document.getElementById("file-name");
@@ -56,10 +60,38 @@ async function api(path, options = {}) {
     payload = null;
   }
   if (!response.ok) {
-    const detail = payload && payload.detail ? payload.detail : response.statusText;
-    throw new Error(detail || `Request failed (${response.status})`);
+    const detail = payload && payload.detail ? payload.detail : null;
+    let message;
+    if (typeof detail === "string") {
+      message = detail;
+    } else if (detail && typeof detail === "object") {
+      message = detail.message || detail.code;
+    } else {
+      message = response.statusText;
+    }
+    const error = new Error(message || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return payload;
+}
+
+async function refreshAuth() {
+  try {
+    const me = await api("/auth/me");
+    authIdentity.textContent = `${me.role || "member"} · ${me.household_id.slice(0, 8)}`;
+    authUser.hidden = false;
+    signInLink.hidden = true;
+    return true;
+  } catch (error) {
+    if (error.status !== 401) {
+      scanStatus.textContent = `Could not check sign-in: ${error.message}`;
+      scanStatus.className = "status error visible";
+    }
+    authUser.hidden = true;
+    signInLink.hidden = false;
+    return false;
+  }
 }
 
 function actionButtons(item) {
@@ -136,14 +168,15 @@ function renderScans(scans) {
         meta.unshift(`location ${escapeHtml(scan.location)}`);
       }
       const videoUrl = `/scans/${encodeURIComponent(scan.scan_id)}/video`;
-      const errorHtml = scan.error
-        ? `<div class="meta scan-error">${escapeHtml(scan.error)}</div>`
-        : "";
+      const errorHtml =
+        scan.status === "FAILED"
+          ? `<div class="meta scan-error">Scan failed. Please try again.</div>`
+          : "";
       return `
         <article class="item ${scan.status === "FAILED" ? "resolved" : ""}">
           <div class="item-main">
             <div class="item-title">
-              <span>${escapeHtml(basename(scan.video_path))}</span>
+              <span>${escapeHtml(scan.video_name || basename(scan.video_path))}</span>
               <span class="badge badge-${escapeHtml(scan.status)}">${escapeHtml(scan.status)}</span>
             </div>
             <div class="meta">${meta.join(" · ")}</div>
@@ -308,4 +341,16 @@ scanForm.addEventListener("submit", async (event) => {
 
 refreshButton.addEventListener("click", refresh);
 
-refresh();
+signOutButton.addEventListener("click", async () => {
+  try {
+    await api("/auth/logout", { method: "POST" });
+  } finally {
+    window.location = "/";
+  }
+});
+
+(async () => {
+  if (await refreshAuth()) {
+    await refresh();
+  }
+})();

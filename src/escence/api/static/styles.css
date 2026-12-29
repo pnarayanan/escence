@@ -37,6 +37,39 @@ body {
   color: #fff;
 }
 
+.auth-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  margin-bottom: 1rem;
+}
+
+.auth-identity {
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+.button-link {
+  display: inline-block;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 14%);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.button-link:hover {
+  background: rgb(255 255 255 / 24%);
+}
+
+.button-link.dark {
+  background: var(--accent);
+}
+
 .eyebrow {
   margin: 0 0 0.5rem;
   font-size: 0.8rem;

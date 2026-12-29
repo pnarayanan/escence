@@ -1,43 +1,129 @@
 """FastAPI endpoints backed by the shared Escence service layer."""
 
+import logging
 import mimetypes
+import os
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from authlib.integrations.starlette_client import OAuth
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
 
-from escence import __version__, service
-from escence.api.models import ResolveRequest, ScanResponse
-from escence.config import load_config
-from escence.context import local_context
+from escence import __version__, auth, db, service
+from escence.adapters.registry import resolve_tier_config
+from escence.api.models import (
+    CurrentContextResponse,
+    InviteRequest,
+    InviteResponse,
+    ResolveRequest,
+    ScanResponse,
+    ScanSummary,
+)
+from escence.config import load_config, load_dotenv
+from escence.context import RequestContext
 from escence.schemas import (
     Digest,
     InventoryItem,
     ItemStatus,
     ScanRecord,
+    ScanStatus,
     ScanTier,
     StorageLocation,
     UsageLog,
 )
+
+logger = logging.getLogger(__name__)
 
 _ALLOWED_VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm"}
 _UPLOAD_CHUNK_SIZE = 1024 * 1024
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-async def _save_upload(video: UploadFile, uploads_dir: Path) -> Path:
+def _is_production() -> bool:
+    return os.environ.get("ESCENCE_ENV", "development").lower() == "production"
+
+
+def _request_origin(request: Request) -> str:
+    configured = os.environ.get("ESCENCE_APP_ORIGIN")
+    if configured:
+        return configured.rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+def _api_error(status_code: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+
+
+def _build_oauth_client():
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+    if not client_id or not client_secret:
+        return None
+    oauth = OAuth()
+    oauth.register(
+        name="google",
+        client_id=client_id,
+        client_secret=client_secret,
+        server_metadata_url=os.environ.get(
+            "GOOGLE_OIDC_METADATA_URL",
+            "https://accounts.google.com/.well-known/openid-configuration",
+        ),
+        client_kwargs={"scope": "openid email profile"},
+    )
+    return oauth.create_client("google")
+
+
+def get_current_context(request: Request) -> RequestContext:
+    """Resolve the authenticated session into a household/user context."""
+    raw_token = request.cookies.get(auth.SESSION_COOKIE_NAME)
+    if not raw_token:
+        raise _api_error(401, "not_authenticated", "Sign in required")
+    conn = db.connect()
+    try:
+        context = auth.get_session_context(conn, raw_token)
+    finally:
+        conn.close()
+    if context is None:
+        raise _api_error(401, "not_authenticated", "Sign in required")
+    return context
+
+
+def _scan_summary(scan: ScanRecord) -> ScanSummary:
+    return ScanSummary(
+        scan_id=scan.scan_id,
+        status=scan.status,
+        tier=scan.tier,
+        location=scan.location,
+        video_name=Path(scan.video_path).name if scan.video_path else None,
+        transcript=scan.transcript,
+        warnings=list(scan.warnings),
+        error_code="scan_failed" if scan.status is ScanStatus.FAILED else None,
+        created_at=scan.created_at,
+        updated_at=scan.updated_at,
+    )
+
+
+async def _save_upload(
+    video: UploadFile,
+    uploads_dir: Path,
+    max_bytes: int,
+) -> Path:
     original_name = Path(video.filename or "upload.mp4").name
     suffix = Path(original_name).suffix.lower()
     if suffix not in _ALLOWED_VIDEO_SUFFIXES:
-        raise HTTPException(
-            status_code=415,
-            detail=f"Unsupported video type '{suffix or 'unknown'}'; "
-            f"expected one of {sorted(_ALLOWED_VIDEO_SUFFIXES)}",
+        raise _api_error(
+            415,
+            "unsupported_video_type",
+            f"Unsupported video type '{suffix or 'unknown'}'",
         )
+    content_type = (video.content_type or "").lower()
+    if not content_type.startswith("video/"):
+        raise _api_error(415, "unsupported_video_type", "Expected a video upload")
 
     stem = "".join(
         char if char.isalnum() or char in "._-" else "_" for char in Path(original_name).stem
@@ -45,30 +131,192 @@ async def _save_upload(video: UploadFile, uploads_dir: Path) -> Path:
     filename = f"{uuid4().hex[:12]}_{stem or 'upload'}{suffix}"
     uploads_dir.mkdir(parents=True, exist_ok=True)
     destination = uploads_dir / filename
+    total_bytes = 0
     try:
         with destination.open("wb") as handle:
             while chunk := await video.read(_UPLOAD_CHUNK_SIZE):
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise _api_error(
+                        413,
+                        "upload_too_large",
+                        "Video exceeds the maximum upload size",
+                    )
                 handle.write(chunk)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
     finally:
         await video.close()
     return destination
 
 
 def create_app() -> FastAPI:
-    """Create the FastAPI app with all local API routes."""
-    app = FastAPI(title="Escence API", version=__version__)
+    """Create the FastAPI app with local API and web UI routes."""
+    docs_enabled = not _is_production()
+    app = FastAPI(
+        title="Escence API",
+        version=__version__,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
+    )
+
+    session_secret = os.environ.get("ESCENCE_SESSION_SECRET")
+    if not session_secret:
+        if _is_production():
+            raise RuntimeError("ESCENCE_SESSION_SECRET is required in production")
+        session_secret = "dev-insecure-oauth-state-secret"
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=session_secret,
+        session_cookie="esc_oauth_state",
+        max_age=600,
+        same_site="lax",
+        https_only=_is_production(),
+    )
+    app.state.oauth_client = _build_oauth_client()
     app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+
+    @app.middleware("http")
+    async def csrf_origin_check(request: Request, call_next):
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            origin = request.headers.get("origin")
+            allowed_origins = {
+                _request_origin(request),
+                f"{request.url.scheme}://{request.headers.get('host', '')}",
+            }
+            if not origin or origin.rstrip("/") not in {
+                candidate.rstrip("/") for candidate in allowed_origins
+            }:
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": {
+                            "code": "csrf_failed",
+                            "message": "Origin check failed",
+                        }
+                    },
+                )
+        return await call_next(request)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(_STATIC_DIR / "index.html")
 
+    @app.get("/auth/needs-invite", include_in_schema=False)
+    def needs_invite() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "needs_invite.html")
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/auth/login")
+    async def auth_login(
+        request: Request,
+        invite: Annotated[str | None, Query()] = None,
+    ) -> RedirectResponse:
+        client = request.app.state.oauth_client
+        if client is None:
+            raise _api_error(503, "auth_not_configured", "Sign-in is not configured")
+        if invite:
+            request.session["invite_token"] = invite
+        else:
+            request.session.pop("invite_token", None)
+        redirect_uri = f"{_request_origin(request)}/auth/callback"
+        return await client.authorize_redirect(request, redirect_uri)
+
+    @app.get("/auth/callback", name="auth_callback")
+    async def auth_callback(request: Request) -> RedirectResponse:
+        client = request.app.state.oauth_client
+        if client is None:
+            raise _api_error(503, "auth_not_configured", "Sign-in is not configured")
+        try:
+            token = await client.authorize_access_token(request)
+        except Exception:
+            logger.exception("OIDC callback failed")
+            raise _api_error(400, "auth_failed", "Sign-in failed. Please try again.") from None
+
+        claims = token.get("userinfo") or {}
+        try:
+            auth.validate_oidc_claims(
+                claims,
+                expected_client_id=os.environ.get("GOOGLE_CLIENT_ID") or None,
+            )
+        except auth.AuthError:
+            logger.warning("Rejected OIDC claims during sign-in")
+            raise _api_error(400, "auth_failed", "Sign-in failed. Please try again.") from None
+
+        invite_token = request.session.pop("invite_token", None)
+        conn = db.connect()
+        try:
+            result = auth.complete_sign_in(
+                conn,
+                issuer=claims["iss"],
+                subject=claims["sub"],
+                email=claims.get("email"),
+                email_verified=bool(claims.get("email_verified")),
+                name=claims.get("name"),
+                invite_token=invite_token,
+            )
+        finally:
+            conn.close()
+
+        if result.status != "ok" or result.session_token is None:
+            reason = result.reason or result.status
+            return RedirectResponse(
+                f"/auth/needs-invite?reason={reason}",
+                status_code=303,
+            )
+
+        max_age = int(
+            os.environ.get("ESCENCE_SESSION_TTL_DAYS", str(auth.DEFAULT_SESSION_TTL_DAYS))
+        ) * 86400
+        response = RedirectResponse("/", status_code=303)
+        response.set_cookie(
+            auth.SESSION_COOKIE_NAME,
+            result.session_token,
+            max_age=max_age,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            path="/",
+        )
+        return response
+
+    @app.post("/auth/logout")
+    def auth_logout(request: Request) -> RedirectResponse:
+        raw_token = request.cookies.get(auth.SESSION_COOKIE_NAME)
+        if raw_token:
+            conn = db.connect()
+            try:
+                auth.revoke_session(conn, raw_token)
+            finally:
+                conn.close()
+        response = RedirectResponse("/", status_code=303)
+        response.delete_cookie(
+            auth.SESSION_COOKIE_NAME,
+            path="/",
+            secure=True,
+            httponly=True,
+            samesite="lax",
+        )
+        return response
+
+    @app.get("/auth/me", response_model=CurrentContextResponse)
+    def auth_me(
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> CurrentContextResponse:
+        return CurrentContextResponse(
+            user_id=context.user_id,
+            household_id=context.household_id,
+            role=context.role,
+        )
+
     @app.post("/scans", response_model=ScanResponse)
     async def create_scan(
+        context: Annotated[RequestContext, Depends(get_current_context)],
         video: Annotated[UploadFile, File()],
         location: Annotated[str, Form()],
         tier: Annotated[str, Form()] = ScanTier.ROUTINE.value,
@@ -77,20 +325,39 @@ def create_app() -> FastAPI:
     ) -> ScanResponse:
         try:
             scan_tier = ScanTier(tier)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=f"Unsupported tier '{tier}'") from exc
+        except ValueError:
+            raise _api_error(422, "invalid_tier", f"Unsupported tier '{tier}'") from None
         try:
             scan_location = StorageLocation(location)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Unsupported location '{location}'",
-            ) from exc
+        except ValueError:
+            raise _api_error(
+                422,
+                "invalid_location",
+                f"Unsupported location '{location}'",
+            ) from None
 
-        provider_override = provider.strip() if provider else None
         cfg = load_config()
-        context = local_context()
-        upload_path = await _save_upload(video, cfg.storage.uploads_dir)
+        if scan_tier not in cfg.api.allowed_tiers:
+            raise _api_error(403, "tier_not_allowed", "That scan tier is not allowed")
+        provider_override = provider.strip() if provider else None
+        resolved_provider = provider_override or resolve_tier_config(
+            cfg.tiers,
+            cfg.fallbacks,
+            scan_tier,
+            None,
+        ).provider
+        if resolved_provider not in cfg.api.allowed_providers:
+            raise _api_error(
+                403,
+                "provider_not_allowed",
+                "That provider is not allowed",
+            )
+
+        upload_path = await _save_upload(
+            video,
+            cfg.storage.uploads_dir,
+            cfg.api.max_upload_bytes,
+        )
 
         try:
             outcome = await run_in_threadpool(
@@ -104,9 +371,11 @@ def create_app() -> FastAPI:
                 note=note,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Scan failed: {exc}") from exc
+            logger.info("Invalid scan request: %s", exc)
+            raise _api_error(400, "invalid_scan_request", "Invalid scan request") from None
+        except Exception:
+            logger.exception("Scan failed")
+            raise _api_error(502, "scan_failed", "Scan failed. Please try again.") from None
 
         return ScanResponse(
             scan_id=outcome.scan_id,
@@ -115,8 +384,7 @@ def create_app() -> FastAPI:
             location=outcome.scan.location,
             provider=outcome.usage.provider,
             model=outcome.usage.model,
-            video_path=outcome.scan.video_path,
-            raw_response_path=str(outcome.raw_response_path),
+            video_name=Path(outcome.scan.video_path).name if outcome.scan.video_path else None,
             latency_ms=outcome.usage.latency_ms,
             input_tokens=outcome.usage.input_tokens,
             output_tokens=outcome.usage.output_tokens,
@@ -127,52 +395,64 @@ def create_app() -> FastAPI:
             items=list(outcome.items),
         )
 
-    @app.get("/scans", response_model=list[ScanRecord])
-    def list_scans(limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[ScanRecord]:
-        context = local_context()
-        return service.list_scans(limit=limit, household_id=context.household_id)
+    @app.get("/scans", response_model=list[ScanSummary])
+    def list_scans(
+        context: Annotated[RequestContext, Depends(get_current_context)],
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    ) -> list[ScanSummary]:
+        scans = service.list_scans(limit=limit, household_id=context.household_id)
+        return [_scan_summary(scan) for scan in scans]
 
     @app.get("/scans/{scan_id}/video", include_in_schema=False)
-    def get_scan_video(scan_id: str) -> FileResponse:
-        context = local_context()
+    def get_scan_video(
+        scan_id: str,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> FileResponse:
         scan = service.get_scan(scan_id, household_id=context.household_id)
         if scan is None:
-            raise HTTPException(status_code=404, detail=f"Scan '{scan_id}' not found")
+            raise _api_error(404, "scan_not_found", f"Scan '{scan_id}' not found")
         video_path = Path(scan.video_path)
         if not video_path.is_file():
-            raise HTTPException(status_code=404, detail="Uploaded video file not found")
+            raise _api_error(404, "video_not_found", "Uploaded video file not found")
         media_type = mimetypes.guess_type(video_path.name)[0] or "application/octet-stream"
         return FileResponse(video_path, media_type=media_type, filename=video_path.name)
 
     @app.get("/inventory", response_model=list[InventoryItem])
     def list_inventory(
+        context: Annotated[RequestContext, Depends(get_current_context)],
         status: Annotated[str | None, Query()] = None,
     ) -> list[InventoryItem]:
         item_status: ItemStatus | None = None
         if status is not None:
             try:
                 item_status = ItemStatus(status)
-            except ValueError as exc:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"Unsupported status '{status}'",
-                ) from exc
-        context = local_context()
-        return service.list_inventory(item_status, household_id=context.household_id)
+            except ValueError:
+                raise _api_error(
+                    422,
+                    "invalid_status",
+                    f"Unsupported status '{status}'",
+                ) from None
+        return service.list_inventory(
+            item_status,
+            household_id=context.household_id,
+        )
 
     @app.get("/digest", response_model=Digest)
     def get_digest(
+        context: Annotated[RequestContext, Depends(get_current_context)],
         horizon_days: Annotated[int, Query(ge=0)] = 3,
     ) -> Digest:
-        context = local_context()
         return service.build_digest(
             horizon_days=horizon_days,
             household_id=context.household_id,
         )
 
     @app.post("/inventory/{item_id}/resolve", response_model=InventoryItem)
-    def resolve_inventory_item(item_id: str, body: ResolveRequest) -> InventoryItem:
-        context = local_context()
+    def resolve_inventory_item(
+        item_id: str,
+        body: ResolveRequest,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> InventoryItem:
         try:
             return service.resolve_item(
                 item_id,
@@ -181,33 +461,67 @@ def create_app() -> FastAPI:
                 user_id=context.user_id,
                 resolved_at=body.resolved_at,
             )
-        except service.ItemNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=f"Item '{item_id}' not found") from exc
+        except service.ItemNotFoundError:
+            raise _api_error(404, "item_not_found", f"Item '{item_id}' not found") from None
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _api_error(422, "invalid_resolution", str(exc)) from None
 
     @app.post("/inventory/{item_id}/confirm", response_model=InventoryItem)
-    def confirm_inventory_item(item_id: str) -> InventoryItem:
-        context = local_context()
+    def confirm_inventory_item(
+        item_id: str,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> InventoryItem:
         try:
             return service.confirm_item(
                 item_id,
                 household_id=context.household_id,
                 user_id=context.user_id,
             )
-        except service.ItemNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=f"Item '{item_id}' not found") from exc
+        except service.ItemNotFoundError:
+            raise _api_error(404, "item_not_found", f"Item '{item_id}' not found") from None
         except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise _api_error(409, "item_resolved", str(exc)) from None
 
     @app.get("/usage", response_model=list[UsageLog])
     def get_usage(
+        context: Annotated[RequestContext, Depends(get_current_context)],
         scan_id: Annotated[str | None, Query()] = None,
     ) -> list[UsageLog]:
-        context = local_context()
-        return service.get_usage(scan_id=scan_id, household_id=context.household_id)
+        return service.get_usage(
+            scan_id=scan_id,
+            household_id=context.household_id,
+        )
+
+    @app.post("/households/{household_id}/invites", response_model=InviteResponse)
+    def create_household_invite(
+        household_id: str,
+        body: InviteRequest,
+        request: Request,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> InviteResponse:
+        if household_id != context.household_id:
+            raise _api_error(404, "household_not_found", "Household not found")
+        if context.role != "owner":
+            raise _api_error(403, "forbidden", "Only household owners can invite")
+        conn = db.connect()
+        try:
+            token = auth.create_invite(
+                conn,
+                email=body.email,
+                kind="join_household",
+                household_id=context.household_id,
+            )
+        finally:
+            conn.close()
+        invite_url = f"{_request_origin(request)}/auth/login?invite={token}"
+        return InviteResponse(
+            email=body.email.strip().lower(),
+            invite_url=invite_url,
+            expires_in_days=auth.DEFAULT_INVITE_TTL_DAYS,
+        )
 
     return app
 
 
+load_dotenv()
 app = create_app()

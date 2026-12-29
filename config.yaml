@@ -5,6 +5,12 @@ storage:
   scans_dir: data/scans
   uploads_dir: data/uploads
 
+# Server-side API policy (clients cannot pick arbitrary providers/tiers)
+api:
+  allowed_providers: [gemini, glimpse]
+  allowed_tiers: [routine, thorough, reanalyze]
+  max_upload_bytes: 78643200  # 75 MB
+
 tiers:
   routine:
     provider: gemini

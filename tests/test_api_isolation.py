@@ -1,0 +1,213 @@
+"""HTTP-level route coverage and household isolation tests."""
+
+from uuid import uuid4
+
+from escence import db
+from escence.api.app import create_app
+from escence.schemas import (
+    InventoryItem,
+    ItemStatus,
+    ScanRecord,
+    ScanStatus,
+    ScanTier,
+    StorageLocation,
+    UsageLog,
+)
+
+EXPECTED_ROUTES = {
+    ("GET", "/"),
+    ("GET", "/auth/needs-invite"),
+    ("GET", "/health"),
+    ("GET", "/auth/login"),
+    ("GET", "/auth/callback"),
+    ("POST", "/auth/logout"),
+    ("GET", "/auth/me"),
+    ("POST", "/scans"),
+    ("GET", "/scans"),
+    ("GET", "/scans/{scan_id}/video"),
+    ("GET", "/inventory"),
+    ("GET", "/digest"),
+    ("POST", "/inventory/{item_id}/resolve"),
+    ("POST", "/inventory/{item_id}/confirm"),
+    ("GET", "/usage"),
+    ("POST", "/households/{household_id}/invites"),
+}
+
+
+def _api_routes() -> set[tuple[str, str]]:
+    app = create_app()
+    routes: set[tuple[str, str]] = set()
+    for route in app.routes:
+        methods = getattr(route, "methods", None)
+        if not methods:
+            continue
+        path = route.path
+        if path.startswith(("/docs", "/redoc", "/openapi.json", "/static")):
+            continue
+        for method in methods:
+            routes.add((method, path))
+    return routes
+
+
+def _seed_household_data(admin_conn, household: dict, tmp_path) -> tuple[InventoryItem, str]:
+    item = InventoryItem(
+        id=str(uuid4()),
+        label="secret_item",
+        name="Secret item",
+        storage_location=StorageLocation.FRIDGE,
+        status=ItemStatus.PRESENT,
+    )
+    db.upsert_item(admin_conn, household["household_id"], item)
+    video = tmp_path / "secret.mp4"
+    video.write_bytes(b"secret-video")
+    scan_id = str(uuid4())
+    db.insert_scan(
+        admin_conn,
+        household["household_id"],
+        ScanRecord(
+            scan_id=scan_id,
+            video_path=str(video),
+            tier=ScanTier.ROUTINE,
+            location=StorageLocation.FRIDGE,
+            status=ScanStatus.COMPLETED,
+        ),
+    )
+    db.add_usage_log(
+        admin_conn,
+        household["household_id"],
+        UsageLog(
+            scan_id=scan_id,
+            tier=ScanTier.ROUTINE,
+            provider="gemini",
+            model="gemini-3.5-flash-lite",
+            latency_ms=100,
+            input_tokens=10,
+            output_tokens=5,
+        ),
+    )
+    return item, scan_id
+
+
+def test_all_api_routes_are_covered() -> None:
+    assert _api_routes() == EXPECTED_ROUTES
+
+
+def test_unauthenticated_protected_routes_rejected() -> None:
+    from fastapi.testclient import TestClient
+
+    client = TestClient(create_app(), base_url="https://testserver")
+    for method, path in (
+        ("GET", "/inventory"),
+        ("GET", "/digest"),
+        ("GET", "/usage"),
+        ("GET", "/scans"),
+        ("GET", "/auth/me"),
+        ("GET", "/scans/nope/video"),
+        ("POST", "/inventory/nope/resolve"),
+        ("POST", "/inventory/nope/confirm"),
+        ("POST", "/households/nope/invites"),
+    ):
+        kwargs = {"headers": {"Origin": "https://testserver"}} if method == "POST" else {}
+        if method == "POST" and "resolve" in path:
+            kwargs["json"] = {"status": "CONSUMED"}
+        if method == "POST" and "invites" in path:
+            kwargs["json"] = {"email": "x@example.com"}
+        response = client.request(method, path, **kwargs)
+        assert response.status_code == 401
+        assert response.json()["detail"]["code"] == "not_authenticated"
+
+
+def test_owner_creates_join_invite_and_member_cannot(
+    tmp_path,
+    admin_conn,
+    app_conn,
+    make_household,
+    make_client,
+) -> None:
+    from urllib.parse import parse_qs, urlparse
+
+    from escence import auth
+
+    household = make_household(house_name="Invite household")
+    owner_client = make_client(household["user_id"])
+    created = owner_client.post(
+        f"/households/{household['household_id']}/invites",
+        json={"email": "joiner@example.com"},
+    )
+    assert created.status_code == 200
+    body = created.json()
+    assert body["email"] == "joiner@example.com"
+    invite_token = parse_qs(urlparse(body["invite_url"]).query)["invite"][0]
+
+    joined = auth.complete_sign_in(
+        app_conn,
+        issuer="https://accounts.google.com",
+        subject="joiner-subject",
+        email="joiner@example.com",
+        email_verified=True,
+        name="Joiner",
+        invite_token=invite_token,
+    )
+    assert joined.status == "ok"
+    assert joined.household_id == household["household_id"]
+
+    member_id = str(uuid4())
+    admin_conn.execute(
+        "INSERT INTO users (id, email, name) VALUES (%s, %s, %s)",
+        (member_id, "member@example.com", "Member"),
+    )
+    admin_conn.execute(
+        """
+        INSERT INTO memberships (household_id, user_id, role)
+        VALUES (%s, %s, 'member')
+        """,
+        (household["household_id"], member_id),
+    )
+    member_client = make_client(member_id)
+    denied = member_client.post(
+        f"/households/{household['household_id']}/invites",
+        json={"email": "another@example.com"},
+    )
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "forbidden"
+
+
+def test_household_a_cannot_access_household_b(
+    tmp_path,
+    admin_conn,
+    make_household,
+    make_client,
+) -> None:
+    house_a = make_household(house_name="House A")
+    house_b = make_household(house_name="House B")
+    client_a = make_client(house_a["user_id"])
+    item_b, scan_b = _seed_household_data(admin_conn, house_b, tmp_path)
+
+    inventory = client_a.get("/inventory")
+    assert inventory.status_code == 200
+    assert inventory.json() == []
+
+    scans = client_a.get("/scans")
+    assert scans.status_code == 200
+    assert [scan["scan_id"] for scan in scans.json()] == []
+
+    assert client_a.get(f"/scans/{scan_b}/video").status_code == 404
+    assert client_a.get("/usage", params={"scan_id": scan_b}).json() == []
+
+    resolve = client_a.post(
+        f"/inventory/{item_b.id}/resolve",
+        json={"status": "WASTED"},
+    )
+    assert resolve.status_code == 404
+    assert resolve.json()["detail"]["code"] == "item_not_found"
+
+    confirm = client_a.post(f"/inventory/{item_b.id}/confirm")
+    assert confirm.status_code == 404
+    assert confirm.json()["detail"]["code"] == "item_not_found"
+
+    invite = client_a.post(
+        f"/households/{house_b['household_id']}/invites",
+        json={"email": "friend@example.com"},
+    )
+    assert invite.status_code == 404
+    assert invite.json()["detail"]["code"] == "household_not_found"

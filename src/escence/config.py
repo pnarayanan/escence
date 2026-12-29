@@ -28,12 +28,21 @@ class TierConfig(BaseModel):
     reasoning_effort: str | None = None
 
 
+class ApiConfig(BaseModel):
+    """Server-enforced API limits and allowed model choices."""
+
+    allowed_providers: list[str] = Field(default_factory=lambda: ["gemini", "glimpse"])
+    allowed_tiers: list[ScanTier] = Field(default_factory=lambda: list(ScanTier))
+    max_upload_bytes: int = Field(default=75 * 1024 * 1024, gt=0)
+
+
 class AppConfig(BaseModel):
     """Top-level configuration loaded from config.yaml."""
 
     storage: StorageConfig = Field(default_factory=StorageConfig)
     tiers: dict[ScanTier, TierConfig]
     fallbacks: dict[str, TierConfig] = Field(default_factory=dict)
+    api: ApiConfig = Field(default_factory=ApiConfig)
 
 
 def load_dotenv(env_path: str | Path = ".env") -> None:
