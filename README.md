@@ -14,7 +14,7 @@ Point a short video pan at a fridge, shelf, cabinet, or kitchen counter. Escence
 
 ## Current status
 
-Early working prototype (Phase 1). The tested path currently includes:
+Early local prototype. The tested local path currently includes:
 
 - Gemini and Elorian Glimpse video adapters
 - Pydantic contracts, Postgres storage with household-scoped row-level security
@@ -54,7 +54,7 @@ Requires Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Docker (for local
 ```bash
 git clone https://github.com/pnarayanan/escence.git
 cd escence
-cp .env.example .env
+cp .env.example .env   # fill in provider keys; local Postgres URLs are already included
 uv sync
 docker compose up -d --wait db
 uv run python -m escence.migrate
@@ -64,7 +64,14 @@ uv run pytest -v
 uv run python -m escence.eval_cli
 ```
 
-Tests and replay require no API keys. For live scans, copy `.env.example` to `.env` and fill in the provider key(s).
+What the setup commands do:
+
+- `docker compose up -d --wait db` starts local Postgres on port `5433` and creates the app/migration roles and test database.
+- `uv run python -m escence.migrate` applies schema/RLS migrations using `MIGRATION_DATABASE_URL`.
+- `uv run python -m escence.seed` creates the deterministic local user, household, and locations used before sign-in exists.
+- `uv run python -m escence.api` uses the restricted app role via `DATABASE_URL`.
+
+Tests and replay require no API keys. For live scans, fill in `GEMINI_API_KEY` and/or `ELORIAN_API_KEY` in `.env`. Everything except `.env` is repo-driven, so a fresh machine only needs Python/`uv`, Docker, and the commands above. To reset local Postgres data, run `docker compose down -v` and repeat from `docker compose up`.
 
 ### Live scan
 
@@ -79,7 +86,7 @@ uv run python -m escence.cli scan path/to/video.mov --location pantry --provider
 uv run python -m escence.cli scan path/to/video.mp4 --location counter --tier routine --note "Finished the spinach"
 ```
 
-Each run writes `data/scans/<scan_id>/raw_response.json`, records scan and usage rows in `data/escence.db`, and prints detected items with expiry estimates and storage tips.
+Each run writes `data/scans/<scan_id>/raw_response.json`, records scan and usage rows in Postgres, and prints detected items with expiry estimates and storage tips.
 
 ### Provider benchmark
 
