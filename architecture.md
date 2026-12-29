@@ -25,11 +25,11 @@ Out of scope for v1 (schema fields remain compatible):
 
 - **Runtime:** Python 3.12+, managed with `uv`.
 - **Models and config:** Pydantic v2 and PyYAML (`config.yaml`).
-- **Storage:** stdlib `sqlite3` (no ORM in v1).
+- **Storage:** Postgres via `psycopg` (local Postgres runs in Docker Compose; no ORM in v1).
 - **API (Phase 2):** FastAPI.
 - **Media:** `ffmpeg` (used only for frame extraction when a model lacks native video input).
 - **Tests and lint:** `pytest` and `ruff`.
-- **Deployment target:** local filesystem and SQLite first; hosted target is Postgres (Supabase), object storage (Cloudflare R2), API hosting (Fly.io or Railway), and LLM telemetry (Langfuse or Helicone).
+- **Deployment target:** local filesystem and Postgres (Docker Compose) first; hosted deployment and telemetry remain future work.
 
 ## Design Rules
 
@@ -48,7 +48,7 @@ Out of scope for v1 (schema fields remain compatible):
 ## Layers
 
 - **Models (`src/escence/schemas.py`):** Pydantic v2 contracts shared across adapters, transition logic, and storage.
-- **Storage (`src/escence/schema.sql`, `src/escence/db.py`):** Plain `sqlite3` persistence behind thin functions returning Pydantic models. Swapping to Postgres later touches only this layer.
+- **Storage (`src/escence/migrations/`, `src/escence/db.py`):** Postgres persistence behind household-scoped functions with row-level security returning Pydantic models.
 - **Config (`config.yaml`, `src/escence/config.py`):** Maps `routine`, `thorough`, and `reanalyze` tiers to provider adapters and sets local paths.
 - **Presets (`src/escence/presets.py`):** Shelf-life windows and storage tips for common vegetables, used when no label date is visible.
 - **Provider adapters (`src/escence/adapters/`):** Thin wrappers per model provider (Gemini first, then Elorian Glimpse) returning normalized `ScanResult`, raw JSON, and `UsageLog`.

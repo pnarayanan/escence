@@ -9,7 +9,7 @@ Point a short video pan at a fridge, shelf, cabinet, or kitchen counter. Escence
 - **State is passed, not inferred.** Each scan sends one new video plus a compact list of existing items with stable IDs. The model observes; it does not own the inventory history.
 - **Models observe, Python decides.** `PRESENT`, `UNSEEN`, `CONSUMED`, and `WASTED` transitions are deterministic rules, so the same raw result can be replayed and tested.
 - **Expiry is grounded.** Visible use-by or sell-by dates override estimates; otherwise expiry comes from a shelf-life preset.
-- **Raw output is preserved.** Provider responses are saved as `raw_response.json`, with latency and token usage recorded in SQLite for offline replay and model comparison.
+- **Raw output is preserved.** Provider responses are saved as `raw_response.json`, with latency and token usage recorded in Postgres for offline replay and model comparison.
 - **Audio is optional.** Missing narration or transcription produces a warning instead of failing the scan.
 
 ## Current status
@@ -17,7 +17,7 @@ Point a short video pan at a fridge, shelf, cabinet, or kitchen counter. Escence
 Early working prototype (Phase 1). The tested path currently includes:
 
 - Gemini and Elorian Glimpse video adapters
-- Pydantic contracts, SQLite storage (`scans`, `inventory_items`, `usage_log`)
+- Pydantic contracts, Postgres storage with household-scoped row-level security
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with shelf-life presets and label-date override
 - Shared service layer for scan execution, inventory, resolution, and daily digest
@@ -37,7 +37,7 @@ State transitions are applied after each scan and persisted locally; replay runs
 ```mermaid
 flowchart LR
     V["Video pan\n(+ optional audio)"] --> A["Provider adapter\n(Gemini / Glimpse)"]
-    DB[("SQLite\ninventory & expiry")] -->|"compact item list"| A
+    DB[("Postgres\ninventory & expiry")] -->|"compact item list"| A
     A --> R["raw_response.json\n(offline replay)"]
     A --> U["usage_log\n(latency, tokens, warnings)"]
     R --> D["diff_engine.py\n(deterministic rules)"]
@@ -49,18 +49,22 @@ Provider routing lives in `config.yaml`: `routine`, `thorough`, and `reanalyze` 
 
 ## Quickstart
 
-Requires Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
+Requires Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Docker (for local Postgres).
 
 ```bash
 git clone https://github.com/pnarayanan/escence.git
 cd escence
+cp .env.example .env
 uv sync
+docker compose up -d --wait db
+uv run python -m escence.migrate
+uv run python -m escence.seed
 uv run ruff check .
 uv run pytest -v
 uv run python -m escence.eval_cli
 ```
 
-Offline tests and replay require no API keys. For live scans, copy `.env.example` to `.env` and fill in the provider key(s).
+Tests and replay require no API keys. For live scans, copy `.env.example` to `.env` and fill in the provider key(s).
 
 ### Live scan
 
@@ -137,8 +141,11 @@ ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 | Path | Description |
 | --- | --- |
 | `src/escence/schemas.py` | Pydantic v2 contracts for inventory, scans, and usage logs |
-| `src/escence/schema.sql` | SQLite DDL, constraints, foreign keys, and indexes |
-| `src/escence/db.py` | Plain `sqlite3` persistence helpers |
+| `src/escence/db.py` | Postgres data access with household-scoped RLS transactions |
+| `src/escence/migrations/` | Versioned Postgres schema and RLS SQL migrations |
+| `src/escence/migrate.py` | Migration runner CLI |
+| `src/escence/seed.py` | Local seeded user, household, and locations |
+| `src/escence/context.py` | Local development request context before sign-in |
 | `src/escence/presets.py` | Produce shelf-life windows and storage tips |
 | `src/escence/cli.py` | Single-video scan CLI |
 | `src/escence/adapters/gemini.py` | Gemini video adapter |
@@ -152,9 +159,12 @@ ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 | `src/escence/benchmark/` | Repeatable live provider benchmark framework |
 | `samples/` | Anonymized scan fixtures for offline replay |
 | `config.yaml` | Tier routing, fallback providers, and local storage paths |
+| `compose.yaml` | Local Postgres container |
+| `docker/postgres/init.sql` | Local DB roles and test database bootstrap |
 | `.env.example` | Environment variable template (copy to `.env`) |
 | `.github/workflows/ci.yml` | GitHub Actions lint and test workflow |
-| `tests/test_db.py` | Schema and database helper tests |
+| `tests/conftest.py` | Postgres migration/seed fixtures and test isolation |
+| `tests/test_db.py` | Postgres CRUD, constraints, and RLS isolation tests |
 | `tests/test_scan_pipeline.py` | Adapter, preset, config, and CLI tests |
 | `tests/test_diff_engine.py` | State-transition and expiry rule tests |
 | `tests/test_eval_cli.py` | Replay parsing and fixture evaluation tests |
