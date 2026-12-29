@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from escence import __version__, service
 from escence.api.models import ResolveRequest, ScanResponse
 from escence.config import load_config
+from escence.context import local_context
 from escence.schemas import (
     Digest,
     InventoryItem,
@@ -88,13 +89,16 @@ def create_app() -> FastAPI:
 
         provider_override = provider.strip() if provider else None
         cfg = load_config()
+        context = local_context()
         upload_path = await _save_upload(video, cfg.storage.uploads_dir)
 
         try:
             outcome = await run_in_threadpool(
                 service.run_scan,
                 upload_path,
+                household_id=context.household_id,
                 location=scan_location,
+                user_id=context.user_id,
                 tier=scan_tier,
                 provider=provider_override,
                 note=note,
@@ -125,11 +129,13 @@ def create_app() -> FastAPI:
 
     @app.get("/scans", response_model=list[ScanRecord])
     def list_scans(limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[ScanRecord]:
-        return service.list_scans(limit=limit)
+        context = local_context()
+        return service.list_scans(limit=limit, household_id=context.household_id)
 
     @app.get("/scans/{scan_id}/video", include_in_schema=False)
     def get_scan_video(scan_id: str) -> FileResponse:
-        scan = service.get_scan(scan_id)
+        context = local_context()
+        scan = service.get_scan(scan_id, household_id=context.household_id)
         if scan is None:
             raise HTTPException(status_code=404, detail=f"Scan '{scan_id}' not found")
         video_path = Path(scan.video_path)
@@ -151,20 +157,28 @@ def create_app() -> FastAPI:
                     status_code=422,
                     detail=f"Unsupported status '{status}'",
                 ) from exc
-        return service.list_inventory(item_status)
+        context = local_context()
+        return service.list_inventory(item_status, household_id=context.household_id)
 
     @app.get("/digest", response_model=Digest)
     def get_digest(
         horizon_days: Annotated[int, Query(ge=0)] = 3,
     ) -> Digest:
-        return service.build_digest(horizon_days=horizon_days)
+        context = local_context()
+        return service.build_digest(
+            horizon_days=horizon_days,
+            household_id=context.household_id,
+        )
 
     @app.post("/inventory/{item_id}/resolve", response_model=InventoryItem)
     def resolve_inventory_item(item_id: str, body: ResolveRequest) -> InventoryItem:
+        context = local_context()
         try:
             return service.resolve_item(
                 item_id,
                 body.status,
+                household_id=context.household_id,
+                user_id=context.user_id,
                 resolved_at=body.resolved_at,
             )
         except service.ItemNotFoundError as exc:
@@ -174,8 +188,13 @@ def create_app() -> FastAPI:
 
     @app.post("/inventory/{item_id}/confirm", response_model=InventoryItem)
     def confirm_inventory_item(item_id: str) -> InventoryItem:
+        context = local_context()
         try:
-            return service.confirm_item(item_id)
+            return service.confirm_item(
+                item_id,
+                household_id=context.household_id,
+                user_id=context.user_id,
+            )
         except service.ItemNotFoundError as exc:
             raise HTTPException(status_code=404, detail=f"Item '{item_id}' not found") from exc
         except ValueError as exc:
@@ -185,7 +204,8 @@ def create_app() -> FastAPI:
     def get_usage(
         scan_id: Annotated[str | None, Query()] = None,
     ) -> list[UsageLog]:
-        return service.get_usage(scan_id=scan_id)
+        context = local_context()
+        return service.get_usage(scan_id=scan_id, household_id=context.household_id)
 
     return app
 

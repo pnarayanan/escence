@@ -1,12 +1,14 @@
-"""Offline tests for the Escence SQLite schema and db wrapper."""
+"""Postgres data-layer tests: CRUD, constraints, and household isolation."""
 
-import sqlite3
+import os
 from datetime import UTC, date, datetime
-from pathlib import Path
+from uuid import uuid4
 
+import psycopg
 import pytest
 
 from escence import db
+from escence.migrate import run_migrations
 from escence.schemas import (
     InventoryItem,
     ItemStatus,
@@ -18,70 +20,63 @@ from escence.schemas import (
 )
 
 
-@pytest.fixture
-def conn() -> sqlite3.Connection:
-    connection = db.connect(":memory:")
-    db.init_db(connection)
-    yield connection
-    connection.close()
+def test_migrations_are_idempotent(admin_conn: psycopg.Connection) -> None:
+    assert run_migrations(os.environ["MIGRATION_DATABASE_URL"]) == []
+    applied = admin_conn.execute("SELECT count(*) AS count FROM schema_migrations").fetchone()
+    assert applied["count"] >= 1
 
 
-def test_init_db_is_idempotent_and_creates_parent_dir(tmp_path: Path) -> None:
-    db_path = tmp_path / "nested" / "escence.db"
-    connection = db.connect(db_path)
-    try:
-        db.init_db(connection)
-        db.init_db(connection)
-        tables = {
-            row["name"]
-            for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            ).fetchall()
-        }
-        assert {"scans", "inventory_items", "usage_log"}.issubset(tables)
-        assert db_path.exists()
-    finally:
-        connection.close()
-
-
-def test_scan_upsert_get_and_list(conn: sqlite3.Connection) -> None:
-    created = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
+def test_scan_insert_update_get_and_list(
+    app_conn: psycopg.Connection,
+    make_household,
+) -> None:
+    household = make_household(house_name="Household scans")
+    household_id = household["household_id"]
+    scan_id = str(uuid4())
+    now = datetime.now(UTC)
     scan = ScanRecord(
-        scan_id="scan_001",
-        video_path="data/scans/scan_001/video.mp4",
+        scan_id=scan_id,
+        video_path="data/scans/video.mp4",
         tier=ScanTier.ROUTINE,
         location=StorageLocation.FRIDGE,
-        status=ScanStatus.PENDING,
-        created_at=created,
+        status=ScanStatus.PROCESSING,
+        created_at=now,
+        updated_at=now,
     )
-    db.upsert_scan(conn, scan)
-    assert db.get_scan(conn, "scan_001") == scan
-    assert db.get_scan(conn, "missing") is None
 
-    updated = scan.model_copy(
-        update={
-            "raw_response_path": "data/scans/scan_001/raw_response.json",
-            "status": ScanStatus.COMPLETED,
-            "transcript": "Bought tomatoes and spinach.",
-            "warnings": ["audio_unavailable"],
-            "created_at": datetime(2026, 12, 25, 12, 0, tzinfo=UTC),
-        }
-    )
-    db.upsert_scan(conn, updated)
+    with db.household_transaction(app_conn, household_id, household["user_id"]):
+        db.insert_scan(app_conn, household_id, scan)
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            with app_conn.transaction():
+                db.insert_scan(app_conn, household_id, scan)
 
-    reloaded = db.get_scan(conn, "scan_001")
-    assert reloaded is not None
-    assert reloaded.status == ScanStatus.COMPLETED
-    assert reloaded.warnings == ["audio_unavailable"]
-    assert reloaded.created_at == created
+        fetched = db.get_scan(app_conn, household_id, scan_id)
+        assert fetched is not None
+        assert fetched.scan_id == scan_id
+        assert fetched.location is StorageLocation.FRIDGE
+
+        updated = scan.model_copy(
+            update={
+                "status": ScanStatus.COMPLETED,
+                "warnings": ["audio_unavailable"],
+                "raw_response_path": "data/scans/raw.json",
+            }
+        )
+        db.update_scan(app_conn, household_id, updated)
+        assert db.get_scan(app_conn, household_id, scan_id).status is ScanStatus.COMPLETED
+        assert [item.scan_id for item in db.list_scans(app_conn, household_id)] == [scan_id]
 
 
-def test_inventory_item_expiry_fields_and_wasted_status(conn: sqlite3.Connection) -> None:
-    db.upsert_scan(conn, ScanRecord(scan_id="scan_001", video_path="v1.mp4"))
+def test_inventory_item_crud_and_prompt_fields(
+    app_conn: psycopg.Connection,
+    make_household,
+) -> None:
+    household = make_household(house_name="Household items")
+    household_id = household["household_id"]
     now = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
-
     tomato = InventoryItem(
-        id="veg_tomato_01",
+        id=str(uuid4()),
+        label="veg_tomato_01",
         name="Tomatoes",
         category="vegetable",
         storage_location=StorageLocation.COUNTER,
@@ -89,16 +84,19 @@ def test_inventory_item_expiry_fields_and_wasted_status(conn: sqlite3.Connection
         storage_tip="outside_dry",
         quantity_note="4 whole",
         status=ItemStatus.PRESENT,
-        last_seen_scan_id="scan_001",
+        missed_scans=1,
         bought_at=date(2026, 12, 25),
         expires_at=date(2027, 1, 8),
+        last_user_action_at=now,
         created_at=now,
         updated_at=now,
     )
     spinach = InventoryItem(
-        id="veg_spinach_01",
+        id=str(uuid4()),
+        label="veg_spinach_01",
         name="Spinach",
         category="vegetable",
+        storage_location=StorageLocation.FRIDGE,
         storage_tip="fridge",
         status=ItemStatus.WASTED,
         bought_at=date(2026, 12, 18),
@@ -107,127 +105,119 @@ def test_inventory_item_expiry_fields_and_wasted_status(conn: sqlite3.Connection
         created_at=now,
         updated_at=now,
     )
-    db.upsert_item(conn, tomato)
-    db.upsert_item(conn, spinach)
 
-    assert db.get_item(conn, "veg_tomato_01") == tomato
-    assert db.get_item(conn, "veg_spinach_01") == spinach
-    assert [i.id for i in db.list_items(conn, status=ItemStatus.WASTED)] == ["veg_spinach_01"]
+    with db.household_transaction(app_conn, household_id, household["user_id"]):
+        db.upsert_item(app_conn, household_id, tomato)
+        db.upsert_item(app_conn, household_id, spinach)
 
-    prompt_dict = tomato.to_prompt_dict()
-    assert prompt_dict["expires_at"] == "2027-01-08"
-    assert prompt_dict["storage_location"] == "counter"
-    assert prompt_dict["position_note"] == "counter"
-    assert "created_at" not in prompt_dict
+        assert db.get_item(app_conn, household_id, tomato.id) == tomato
+        assert db.get_item(app_conn, household_id, spinach.id) == spinach
+        wasted = db.list_items(app_conn, household_id, status=ItemStatus.WASTED)
+        assert [item.label for item in wasted] == ["veg_spinach_01"]
 
-
-def test_migrates_old_sqlite_schema_idempotently(tmp_path: Path) -> None:
-    db_path = tmp_path / "old.db"
-    old_connection = sqlite3.connect(db_path)
-    old_connection.executescript(
-        """
-        CREATE TABLE scans (
-            scan_id TEXT PRIMARY KEY,
-            video_path TEXT NOT NULL,
-            raw_response_path TEXT,
-            tier TEXT NOT NULL,
-            status TEXT NOT NULL,
-            transcript TEXT,
-            warnings TEXT NOT NULL DEFAULT '[]',
-            error TEXT,
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE inventory_items (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            category TEXT,
-            location TEXT,
-            storage_tip TEXT,
-            quantity_note TEXT,
-            status TEXT NOT NULL,
-            missed_scans INTEGER NOT NULL DEFAULT 0,
-            last_seen_scan_id TEXT,
-            bought_at TEXT NOT NULL,
-            expires_at TEXT,
-            resolved_at TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        INSERT INTO inventory_items (
-            id, name, location, status, missed_scans, bought_at, created_at, updated_at
-        ) VALUES (
-            'veg_tomato_01', 'Tomatoes', 'old model location', 'PRESENT', 1,
-            '2026-12-20', '2026-12-20T00:00:00+00:00', '2026-12-20T00:00:00+00:00'
-        );
-        """
-    )
-    old_connection.commit()
-    old_connection.close()
-
-    connection = db.connect(db_path)
-    try:
-        db.init_db(connection)
-        db.init_db(connection)
-        item_columns = {
-            row["name"]
-            for row in connection.execute("PRAGMA table_info(inventory_items)").fetchall()
-        }
-        scan_columns = {
-            row["name"] for row in connection.execute("PRAGMA table_info(scans)").fetchall()
-        }
-        assert {"storage_location", "position_note"}.issubset(item_columns)
-        assert "location" not in item_columns
-        assert "location" in scan_columns
-
-        item = db.get_item(connection, "veg_tomato_01")
-        assert item is not None
-        assert item.position_note == "old model location"
-        assert item.storage_location is None
-        assert item.missed_scans == 1
-    finally:
-        connection.close()
+        prompt_dict = tomato.to_prompt_dict()
+        assert prompt_dict["id"] == "veg_tomato_01"
+        assert prompt_dict["label"] == "veg_tomato_01"
+        assert prompt_dict["storage_location"] == "counter"
+        assert prompt_dict["expires_at"] == "2027-01-08"
+        assert "created_at" not in prompt_dict
 
 
-def test_usage_log_and_foreign_key_constraints(conn: sqlite3.Connection) -> None:
-    with pytest.raises(sqlite3.IntegrityError):
-        db.add_usage_log(
-            conn,
+def test_usage_log_and_scan_foreign_key(
+    app_conn: psycopg.Connection,
+    make_household,
+) -> None:
+    household = make_household(house_name="Household usage")
+    household_id = household["household_id"]
+
+    with db.household_transaction(app_conn, household_id, household["user_id"]):
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            with app_conn.transaction():
+                db.add_usage_log(
+                    app_conn,
+                    household_id,
+                    UsageLog(
+                        scan_id=str(uuid4()),
+                        tier=ScanTier.ROUTINE,
+                        provider="gemini",
+                        model="gemini-2.5-flash",
+                        latency_ms=100,
+                    ),
+                )
+
+        scan_id = str(uuid4())
+        db.insert_scan(
+            app_conn,
+            household_id,
+            ScanRecord(
+                scan_id=scan_id,
+                video_path="v1.mp4",
+                location=StorageLocation.FRIDGE,
+            ),
+        )
+        entry = db.add_usage_log(
+            app_conn,
+            household_id,
             UsageLog(
-                scan_id="missing_scan",
+                scan_id=scan_id,
                 tier=ScanTier.ROUTINE,
                 provider="gemini",
                 model="gemini-2.5-flash",
-                latency_ms=100,
+                latency_ms=1400,
+                input_tokens=1100,
+                output_tokens=150,
+                video_fps_effective=1.0,
+                frames_processed=10,
+                estimated_cost_usd=0.002,
             ),
         )
+        assert entry.id is not None
+        assert db.list_usage_logs(app_conn, household_id, scan_id=scan_id) == [entry]
 
-    db.upsert_scan(conn, ScanRecord(scan_id="scan_001", video_path="v1.mp4"))
-    db.upsert_item(
-        conn,
-        InventoryItem(id="veg_tomato_01", name="Tomatoes", last_seen_scan_id="scan_001"),
-    )
-    entry = db.add_usage_log(
-        conn,
-        UsageLog(
-            scan_id="scan_001",
-            tier=ScanTier.ROUTINE,
-            provider="gemini",
-            model="gemini-2.5-flash",
-            latency_ms=1400,
-            input_tokens=1100,
-            output_tokens=150,
-            video_fps_effective=1.0,
-            frames_processed=10,
-            estimated_cost_usd=0.002,
-        ),
-    )
-    assert entry.id is not None
-    assert db.list_usage_logs(conn, scan_id="scan_001") == [entry]
 
-    with conn:
-        conn.execute("DELETE FROM scans WHERE scan_id = ?", ("scan_001",))
+def test_household_rls_isolation(
+    app_conn: psycopg.Connection,
+    admin_conn: psycopg.Connection,
+    make_household,
+) -> None:
+    house_a = make_household(house_name="Household A")
+    house_b = make_household(house_name="Household B")
 
-    item = db.get_item(conn, "veg_tomato_01")
-    assert item is not None
-    assert item.last_seen_scan_id is None
-    assert db.list_usage_logs(conn) == []
+    def insert_item(household: dict, label: str) -> InventoryItem:
+        item = InventoryItem(
+            id=str(uuid4()),
+            label=label,
+            name=label,
+            storage_location=StorageLocation.FRIDGE,
+        )
+        db.upsert_item(admin_conn, household["household_id"], item)
+        return item
+
+    item_a = insert_item(house_a, "a_item")
+    item_b = insert_item(house_b, "b_item")
+
+    with db.household_transaction(app_conn, house_a["household_id"], house_a["user_id"]):
+        assert db.get_item(app_conn, house_a["household_id"], item_a.id) == item_a
+        assert db.get_item(app_conn, house_a["household_id"], item_b.id) is None
+        assert [item.label for item in db.list_items(app_conn, house_a["household_id"])] == [
+            "a_item"
+        ]
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with app_conn.transaction():
+                app_conn.execute(
+                    """
+                    INSERT INTO items (
+                        id, household_id, location_id, label, name, status
+                    )
+                    VALUES (%s, %s, %s, 'b_item_2', 'B item 2', 'PRESENT')
+                    """,
+                    (
+                        str(uuid4()),
+                        house_b["household_id"],
+                        house_b["locations"]["fridge"],
+                    ),
+                )
+
+    with app_conn.transaction():
+        visible = app_conn.execute("SELECT count(*) AS count FROM items").fetchone()
+        assert visible["count"] == 0

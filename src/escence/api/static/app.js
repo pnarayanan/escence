@@ -102,7 +102,7 @@ function renderItem(item) {
           <span>${escapeHtml(item.name)}</span>
           <span class="badge badge-${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>
         </div>
-        <div class="meta">${escapeHtml(item.id)} · ${meta.join(" · ")}</div>
+        <div class="meta">${escapeHtml(item.label)} · ${meta.join(" · ")}</div>
       </div>
       ${actionButtons(item)}
     </article>

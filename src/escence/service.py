@@ -1,11 +1,11 @@
 """Shared application service layer used by the CLI and API."""
 
 import json
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from escence import db
 from escence.adapters.base import ScanAdapter
@@ -49,18 +49,8 @@ def _load_config(config_path: str | Path | None = None) -> AppConfig:
     return load_config(config_path)
 
 
-def _open_db(
-    config_path: str | Path | None = None,
-) -> tuple[sqlite3.Connection, AppConfig]:
-    cfg = _load_config(config_path)
-    conn = db.connect(cfg.storage.db_path)
-    db.init_db(conn)
-    return conn, cfg
-
-
-def _make_scan_id(now: datetime | None = None) -> str:
-    ts = now or datetime.now(UTC)
-    return f"scan_{ts.strftime('%Y%m%d_%H%M%S')}"
+def _make_scan_id() -> str:
+    return str(uuid4())
 
 
 def _save_raw_json(scans_dir: Path, scan_id: str, raw_response: dict) -> Path:
@@ -71,10 +61,16 @@ def _save_raw_json(scans_dir: Path, scan_id: str, raw_response: dict) -> Path:
     return out_path
 
 
+def _is_active(item: InventoryItem) -> bool:
+    return item.status not in (ItemStatus.CONSUMED, ItemStatus.WASTED)
+
+
 def run_scan(
     video_path: Path,
     *,
+    household_id: str,
     location: StorageLocation,
+    user_id: str | None = None,
     tier: ScanTier = ScanTier.ROUTINE,
     provider: str | None = None,
     note: str | None = None,
@@ -90,25 +86,32 @@ def run_scan(
     tier_cfg = resolve_tier_config(cfg.tiers, cfg.fallbacks, tier, provider)
     active_adapter = adapter or build_adapter(tier_cfg.provider)
 
-    conn = db.connect(cfg.storage.db_path)
-    db.init_db(conn)
     scan_id = _make_scan_id()
+    scan_started_at = utc_now()
     record = ScanRecord(
         scan_id=scan_id,
         video_path=str(video_path),
         tier=tier,
         location=location,
-        status=ScanStatus.PENDING,
+        status=ScanStatus.PROCESSING,
+        created_at=scan_started_at,
+        updated_at=scan_started_at,
     )
-    db.upsert_scan(conn, record)
+
+    conn = db.connect()
+    raw_path: Path | None = None
+    completed: ScanRecord | None = None
+    result: ScanResult | None = None
+    final_items: list[InventoryItem] = []
 
     try:
-        current_items = db.list_items(conn)
-        active_items = [
-            item
-            for item in current_items
-            if item.status not in (ItemStatus.CONSUMED, ItemStatus.WASTED)
-        ]
+        with db.household_transaction(conn, household_id, user_id):
+            db.insert_scan(conn, household_id, record)
+
+        with db.household_transaction(conn, household_id, user_id):
+            current_items = db.list_items(conn, household_id)
+
+        active_items = [item for item in current_items if _is_active(item)]
         request = ScanRequest(
             scan_id=scan_id,
             video_path=str(video_path),
@@ -123,58 +126,118 @@ def run_scan(
                 f"with {tier_cfg.provider}/{tier_cfg.model}..."
             )
         output = active_adapter.run_scan(request, tier_cfg)
+
+        # Usage is recorded immediately after the provider responds, even if
+        # saving the result fails later.
+        with db.household_transaction(conn, household_id, user_id):
+            db.add_usage_log(conn, household_id, output.usage)
+
         raw_path = _save_raw_json(cfg.storage.scans_dir, scan_id, output.raw_response)
 
-        diff = process_scan(
-            current_items,
-            output.result,
-            scan_id,
-            location=location,
-        )
-        combined_warnings = [*output.result.warnings, *diff.warnings]
-        result = output.result.model_copy(update={"warnings": combined_warnings})
-
-        completed = record.model_copy(
-            update={
-                "raw_response_path": str(raw_path),
-                "status": ScanStatus.COMPLETED,
-                "transcript": output.result.transcript,
-                "warnings": combined_warnings,
+        with db.household_transaction(conn, household_id, user_id):
+            latest_items = db.list_items(conn, household_id)
+            latest_by_id = {item.id: item for item in latest_items}
+            protected_ids = {
+                item.id
+                for item in latest_items
+                if item.last_user_action_at is not None
+                and item.last_user_action_at > scan_started_at
             }
-        )
-        db.upsert_scan(conn, completed)
-        db.add_usage_log(conn, output.usage)
+            protected_labels = {
+                latest_by_id[item_id].label for item_id in protected_ids
+            }
+            scan_result = output.result
+            if protected_labels:
+                scan_result = output.result.model_copy(
+                    update={
+                        "observations": [
+                            obs
+                            for obs in output.result.observations
+                            if obs.item_id not in protected_labels
+                        ]
+                    }
+                )
+            diff = process_scan(
+                latest_items,
+                scan_result,
+                scan_id,
+                location=location,
+            )
 
-        for item in diff.items:
-            db.upsert_item(conn, item)
+            for item in diff.items:
+                if item.id in protected_ids:
+                    final_items.append(latest_by_id[item.id])
+                    continue
+                final_items.append(item)
+                previous = latest_by_id.get(item.id)
+                if previous is None or previous.model_dump() != item.model_dump():
+                    db.upsert_item(conn, household_id, item)
+                    db.insert_item_event(
+                        conn,
+                        household_id,
+                        item.id,
+                        item.status,
+                        old_status=previous.status if previous else None,
+                        reason="scan",
+                        scan_id=scan_id,
+                    )
+
+            combined_warnings = [*output.result.warnings, *diff.warnings]
+            result = output.result.model_copy(update={"warnings": combined_warnings})
+            completed = record.model_copy(
+                update={
+                    "raw_response_path": str(raw_path),
+                    "status": ScanStatus.COMPLETED,
+                    "transcript": output.result.transcript,
+                    "warnings": combined_warnings,
+                    "updated_at": utc_now(),
+                }
+            )
+            db.update_scan(conn, household_id, completed)
     except Exception as exc:
-        failed = record.model_copy(update={"status": ScanStatus.FAILED, "error": str(exc)})
-        db.upsert_scan(conn, failed)
+        try:
+            with db.household_transaction(conn, household_id, user_id):
+                failed = record.model_copy(
+                    update={
+                        "status": ScanStatus.FAILED,
+                        "error": str(exc),
+                        "updated_at": utc_now(),
+                    }
+                )
+                db.update_scan(conn, household_id, failed)
+        except Exception:
+            pass
         raise
     finally:
         conn.close()
 
+    assert raw_path is not None
+    assert completed is not None
+    assert result is not None
     return ScanOutcome(
         scan_id=scan_id,
         raw_response_path=raw_path,
         scan=completed,
         result=result,
         usage=output.usage,
-        items=diff.items,
+        items=final_items,
     )
 
 
 def list_scans(
     limit: int | None = None,
     *,
+    household_id: str,
     config_path: str | Path | None = None,
 ) -> list[ScanRecord]:
     """Return scans newest-first, optionally truncated to a limit."""
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1")
-    conn, _ = _open_db(config_path)
+    _load_config(config_path)
+    conn = db.connect()
     try:
-        scans = list(reversed(db.list_scans(conn)))
+        with db.household_transaction(conn, household_id):
+            scans = list(reversed(db.list_scans(conn, household_id)))
     finally:
         conn.close()
     return scans[:limit] if limit is not None else scans
@@ -183,12 +246,15 @@ def list_scans(
 def get_scan(
     scan_id: str,
     *,
+    household_id: str,
     config_path: str | Path | None = None,
 ) -> ScanRecord | None:
     """Fetch one scan metadata record by ID."""
-    conn, _ = _open_db(config_path)
+    _load_config(config_path)
+    conn = db.connect()
     try:
-        return db.get_scan(conn, scan_id)
+        with db.household_transaction(conn, household_id):
+            return db.get_scan(conn, household_id, scan_id)
     finally:
         conn.close()
 
@@ -196,12 +262,15 @@ def get_scan(
 def list_inventory(
     status: ItemStatus | None = None,
     *,
+    household_id: str,
     config_path: str | Path | None = None,
 ) -> list[InventoryItem]:
-    """Return inventory items from SQLite, optionally filtered by status."""
-    conn, _ = _open_db(config_path)
+    """Return inventory items for a household, optionally filtered by status."""
+    _load_config(config_path)
+    conn = db.connect()
     try:
-        return db.list_items(conn, status=status)
+        with db.household_transaction(conn, household_id):
+            return db.list_items(conn, household_id, status=status)
     finally:
         conn.close()
 
@@ -210,6 +279,8 @@ def resolve_item(
     item_id: str,
     status: ItemStatus,
     *,
+    household_id: str,
+    user_id: str | None = None,
     resolved_at: date | None = None,
     config_path: str | Path | None = None,
 ) -> InventoryItem:
@@ -217,20 +288,33 @@ def resolve_item(
     if status not in (ItemStatus.CONSUMED, ItemStatus.WASTED):
         raise ValueError("status must be CONSUMED or WASTED")
 
-    conn, _ = _open_db(config_path)
+    _load_config(config_path)
+    conn = db.connect()
     try:
-        item = db.get_item(conn, item_id)
-        if item is None:
-            raise ItemNotFoundError(item_id)
-        updated = item.model_copy(
-            update={
-                "status": status,
-                "resolved_at": resolved_at or today_utc(),
-                "updated_at": utc_now(),
-            }
-        )
-        db.upsert_item(conn, updated)
-        return updated
+        with db.household_transaction(conn, household_id, user_id):
+            item = db.get_item(conn, household_id, item_id)
+            if item is None:
+                raise ItemNotFoundError(item_id)
+            now = utc_now()
+            updated = item.model_copy(
+                update={
+                    "status": status,
+                    "resolved_at": resolved_at or today_utc(),
+                    "last_user_action_at": now,
+                    "updated_at": now,
+                }
+            )
+            db.upsert_item(conn, household_id, updated)
+            db.insert_item_event(
+                conn,
+                household_id,
+                updated.id,
+                status,
+                old_status=item.status,
+                reason=f"user_{status.value.lower()}",
+                user_id=user_id,
+            )
+            return updated
     finally:
         conn.close()
 
@@ -238,25 +322,40 @@ def resolve_item(
 def confirm_item(
     item_id: str,
     *,
+    household_id: str,
+    user_id: str | None = None,
     config_path: str | Path | None = None,
 ) -> InventoryItem:
     """Confirm an existing item is still present and reset its miss count."""
-    conn, _ = _open_db(config_path)
+    _load_config(config_path)
+    conn = db.connect()
     try:
-        item = db.get_item(conn, item_id)
-        if item is None:
-            raise ItemNotFoundError(item_id)
-        if item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED):
-            raise ValueError("Resolved items cannot be confirmed")
-        updated = item.model_copy(
-            update={
-                "status": ItemStatus.PRESENT,
-                "missed_scans": 0,
-                "updated_at": utc_now(),
-            }
-        )
-        db.upsert_item(conn, updated)
-        return updated
+        with db.household_transaction(conn, household_id, user_id):
+            item = db.get_item(conn, household_id, item_id)
+            if item is None:
+                raise ItemNotFoundError(item_id)
+            if item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED):
+                raise ValueError("Resolved items cannot be confirmed")
+            now = utc_now()
+            updated = item.model_copy(
+                update={
+                    "status": ItemStatus.PRESENT,
+                    "missed_scans": 0,
+                    "last_user_action_at": now,
+                    "updated_at": now,
+                }
+            )
+            db.upsert_item(conn, household_id, updated)
+            db.insert_item_event(
+                conn,
+                household_id,
+                updated.id,
+                ItemStatus.PRESENT,
+                old_status=item.status,
+                reason="user_confirm",
+                user_id=user_id,
+            )
+            return updated
     finally:
         conn.close()
 
@@ -264,6 +363,7 @@ def confirm_item(
 def build_digest(
     horizon_days: int = 3,
     *,
+    household_id: str,
     config_path: str | Path | None = None,
     today: date | None = None,
 ) -> Digest:
@@ -272,15 +372,17 @@ def build_digest(
         raise ValueError("horizon_days must be non-negative")
 
     current_date = today or today_utc()
-    conn, _ = _open_db(config_path)
+    _load_config(config_path)
+    conn = db.connect()
     try:
-        items = db.list_items(conn)
+        with db.household_transaction(conn, household_id):
+            items = db.list_items(conn, household_id)
     finally:
         conn.close()
 
     unseen = sorted(
         (item for item in items if item.status is ItemStatus.UNSEEN),
-        key=lambda item: item.id,
+        key=lambda item: item.label,
     )
     cutoff = current_date + timedelta(days=horizon_days)
     expiring_soon = sorted(
@@ -291,7 +393,7 @@ def build_digest(
             and item.expires_at is not None
             and item.expires_at <= cutoff
         ),
-        key=lambda item: (item.expires_at or date.max, item.id),
+        key=lambda item: (item.expires_at or date.max, item.label),
     )
     return Digest(
         as_of=current_date,
@@ -304,11 +406,14 @@ def build_digest(
 def get_usage(
     scan_id: str | None = None,
     *,
+    household_id: str,
     config_path: str | Path | None = None,
 ) -> list[UsageLog]:
-    """Return persisted provider usage telemetry."""
-    conn, _ = _open_db(config_path)
+    """Return persisted provider usage telemetry for a household."""
+    _load_config(config_path)
+    conn = db.connect()
     try:
-        return db.list_usage_logs(conn, scan_id=scan_id)
+        with db.household_transaction(conn, household_id):
+            return db.list_usage_logs(conn, household_id, scan_id=scan_id)
     finally:
         conn.close()

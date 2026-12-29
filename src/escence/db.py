@@ -1,108 +1,120 @@
-"""Plain sqlite3 wrapper for Escence (no ORM in V1)."""
+"""Postgres data access helpers with household-scoped RLS transactions."""
 
-import json
-import sqlite3
-from importlib.resources import files
-from pathlib import Path
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from uuid import UUID
 
-from escence.schemas import InventoryItem, ItemStatus, ScanRecord, UsageLog
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
-
-def load_schema_sql() -> str:
-    """Load the bundled schema.sql definition."""
-    return files("escence").joinpath("schema.sql").read_text(encoding="utf-8")
-
-
-def connect(db_path: str | Path) -> sqlite3.Connection:
-    """Open a SQLite connection with row access and foreign keys enabled."""
-    if db_path != ":memory:":
-        path = Path(db_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        target: str | Path = path
-    else:
-        target = ":memory:"
-
-    conn = sqlite3.connect(target)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    return conn
+from escence.schemas import (
+    InventoryItem,
+    ItemStatus,
+    ScanRecord,
+    StorageLocation,
+    UsageLog,
+)
 
 
-def init_db(conn: sqlite3.Connection) -> None:
-    """Create tables/indexes and apply small idempotent SQLite migrations."""
-    conn.executescript(load_schema_sql())
-    migrate_db(conn)
-    conn.execute("PRAGMA foreign_keys = ON;")
+def connect(dsn: str | None = None) -> psycopg.Connection:
+    """Open a Postgres connection using DATABASE_URL (app role by default)."""
+    database_url = dsn or os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL is not set")
+    return psycopg.connect(database_url, row_factory=dict_row, autocommit=True)
 
 
-def migrate_db(conn: sqlite3.Connection) -> None:
-    """Apply the small M1 schema migration to existing local databases."""
-    tables = {
-        row["name"]
-        for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table'"
-        ).fetchall()
-    }
-    with conn:
-        if "inventory_items" in tables:
-            item_columns = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(inventory_items)").fetchall()
-            }
-            if "location" in item_columns and "position_note" not in item_columns:
-                conn.execute(
-                    "ALTER TABLE inventory_items RENAME COLUMN location TO position_note"
-                )
-            if "storage_location" not in item_columns:
-                conn.execute("ALTER TABLE inventory_items ADD COLUMN storage_location TEXT")
-        if "scans" in tables:
-            scan_columns = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(scans)").fetchall()
-            }
-            if "location" not in scan_columns:
-                conn.execute("ALTER TABLE scans ADD COLUMN location TEXT")
+def connect_admin(dsn: str | None = None) -> psycopg.Connection:
+    """Open the migration/admin connection using MIGRATION_DATABASE_URL."""
+    database_url = dsn or os.environ.get("MIGRATION_DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("MIGRATION_DATABASE_URL is not set")
+    return psycopg.connect(database_url, row_factory=dict_row, autocommit=True)
 
 
-def _row_to_scan(row: sqlite3.Row) -> ScanRecord:
+@contextmanager
+def household_transaction(
+    conn: psycopg.Connection,
+    household_id: str,
+    user_id: str | None = None,
+) -> Iterator[None]:
+    """Start a transaction with RLS context set locally for this household."""
+    with conn.transaction():
+        conn.execute(
+            "SELECT set_config('app.household_id', %s, true)",
+            (str(UUID(str(household_id))),),
+        )
+        conn.execute(
+            "SELECT set_config('app.user_id', %s, true)",
+            (str(UUID(str(user_id))) if user_id else "",),
+        )
+        yield
+
+
+def _location_id(
+    conn: psycopg.Connection,
+    household_id: str,
+    storage_location: StorageLocation | None,
+) -> UUID | None:
+    if storage_location is None:
+        return None
+    row = conn.execute(
+        "SELECT id FROM locations WHERE household_id = %s AND name = %s",
+        (UUID(str(household_id)), storage_location.value),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Location '{storage_location.value}' is not configured for household")
+    return row["id"]
+
+
+def _row_to_scan(row: dict) -> ScanRecord:
     return ScanRecord(
-        scan_id=row["scan_id"],
-        video_path=row["video_path"],
+        scan_id=str(row["id"]),
+        video_path=row["video_path"] or "",
         raw_response_path=row["raw_response_path"],
         tier=row["tier"],
-        location=row["location"],
+        location=StorageLocation(row["location_name"]) if row["location_name"] else None,
         status=row["status"],
         transcript=row["transcript"],
-        warnings=json.loads(row["warnings"]),
+        warnings=list(row["warnings"] or []),
         error=row["error"],
-        created_at=row["created_at"],
-    )
-
-
-def _row_to_item(row: sqlite3.Row) -> InventoryItem:
-    return InventoryItem(
-        id=row["id"],
-        name=row["name"],
-        category=row["category"],
-        storage_location=row["storage_location"],
-        position_note=row["position_note"],
-        storage_tip=row["storage_tip"],
-        quantity_note=row["quantity_note"],
-        status=row["status"],
-        missed_scans=row["missed_scans"],
-        last_seen_scan_id=row["last_seen_scan_id"],
-        bought_at=row["bought_at"],
-        expires_at=row["expires_at"],
-        resolved_at=row["resolved_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
 
 
-def _row_to_usage_log(row: sqlite3.Row) -> UsageLog:
+def _row_to_item(row: dict) -> InventoryItem:
+    return InventoryItem(
+        id=str(row["id"]),
+        label=row["label"],
+        name=row["name"],
+        category=row["category"],
+        storage_location=(
+            StorageLocation(row["location_name"]) if row["location_name"] else None
+        ),
+        position_note=row["position_note"],
+        storage_tip=row["storage_tip"],
+        quantity_note=row["quantity_note"],
+        status=ItemStatus(row["status"]),
+        missed_scans=row["missed_scans"],
+        last_seen_scan_id=(
+            str(row["last_seen_scan_id"]) if row["last_seen_scan_id"] else None
+        ),
+        bought_at=row["bought_at"],
+        expires_at=row["expires_at"],
+        resolved_at=row["resolved_at"],
+        last_user_action_at=row["last_user_action_at"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+def _row_to_usage_log(row: dict) -> UsageLog:
     return UsageLog(
-        id=row["id"],
-        scan_id=row["scan_id"],
+        id=str(row["id"]),
+        scan_id=str(row["scan_id"]),
         tier=row["tier"],
         provider=row["provider"],
         model=row["model"],
@@ -113,165 +125,311 @@ def _row_to_usage_log(row: sqlite3.Row) -> UsageLog:
         video_fps_effective=row["video_fps_effective"],
         frames_processed=row["frames_processed"],
         estimated_cost_usd=row["estimated_cost_usd"],
-        warnings=json.loads(row["warnings"]),
+        warnings=list(row["warnings"] or []),
         created_at=row["created_at"],
     )
 
 
-def upsert_scan(conn: sqlite3.Connection, scan: ScanRecord) -> ScanRecord:
-    """Insert or update a scan metadata record."""
-    with conn:
-        conn.execute(
-            """
-            INSERT INTO scans (
-                scan_id, video_path, raw_response_path, tier, location, status,
-                transcript, warnings, error, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(scan_id) DO UPDATE SET
-                video_path = excluded.video_path,
-                raw_response_path = excluded.raw_response_path,
-                tier = excluded.tier,
-                location = excluded.location,
-                status = excluded.status,
-                transcript = excluded.transcript,
-                warnings = excluded.warnings,
-                error = excluded.error
-            """,
-            (
-                scan.scan_id,
-                scan.video_path,
-                scan.raw_response_path,
-                scan.tier.value,
-                scan.location.value if scan.location else None,
-                scan.status.value,
-                scan.transcript,
-                json.dumps(scan.warnings),
-                scan.error,
-                scan.created_at.isoformat(),
-            ),
+def insert_scan(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan: ScanRecord,
+) -> ScanRecord:
+    """Insert a new scan; conflicts raise instead of overwriting."""
+    location_id = _location_id(conn, household_id, scan.location)
+    if location_id is None:
+        raise ValueError("Scan location is required")
+    conn.execute(
+        """
+        INSERT INTO scans (
+            id, household_id, location_id, tier, status,
+            video_path, raw_response_path, transcript, warnings, error,
+            created_at, updated_at
         )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            UUID(scan.scan_id),
+            UUID(household_id),
+            location_id,
+            scan.tier.value,
+            scan.status.value,
+            scan.video_path,
+            scan.raw_response_path,
+            scan.transcript,
+            Jsonb(scan.warnings),
+            scan.error,
+            scan.created_at,
+            scan.updated_at,
+        ),
+    )
     return scan
 
 
-def get_scan(conn: sqlite3.Connection, scan_id: str) -> ScanRecord | None:
-    """Fetch a single scan by scan_id."""
-    row = conn.execute("SELECT * FROM scans WHERE scan_id = ?", (scan_id,)).fetchone()
+def update_scan(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan: ScanRecord,
+) -> ScanRecord:
+    """Update an existing scan row scoped to the household."""
+    location_id = _location_id(conn, household_id, scan.location)
+    cursor = conn.execute(
+        """
+        UPDATE scans
+        SET location_id = %s,
+            tier = %s,
+            status = %s,
+            video_path = %s,
+            raw_response_path = %s,
+            transcript = %s,
+            warnings = %s,
+            error = %s,
+            updated_at = %s
+        WHERE id = %s AND household_id = %s
+        """,
+        (
+            location_id,
+            scan.tier.value,
+            scan.status.value,
+            scan.video_path,
+            scan.raw_response_path,
+            scan.transcript,
+            Jsonb(scan.warnings),
+            scan.error,
+            scan.updated_at,
+            UUID(scan.scan_id),
+            UUID(household_id),
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise LookupError(f"Scan '{scan.scan_id}' not found")
+    return scan
+
+
+def get_scan(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+) -> ScanRecord | None:
+    """Fetch one scan scoped to the household."""
+    row = conn.execute(
+        """
+        SELECT s.*, l.name AS location_name
+        FROM scans s
+        LEFT JOIN locations l
+          ON l.household_id = s.household_id AND l.id = s.location_id
+        WHERE s.id = %s AND s.household_id = %s
+        """,
+        (UUID(scan_id), UUID(household_id)),
+    ).fetchone()
     return _row_to_scan(row) if row else None
 
 
-def list_scans(conn: sqlite3.Connection) -> list[ScanRecord]:
-    """List scans ordered oldest to newest."""
-    rows = conn.execute("SELECT * FROM scans ORDER BY created_at ASC, scan_id ASC").fetchall()
+def list_scans(conn: psycopg.Connection, household_id: str) -> list[ScanRecord]:
+    """List scans for a household oldest-first."""
+    rows = conn.execute(
+        """
+        SELECT s.*, l.name AS location_name
+        FROM scans s
+        LEFT JOIN locations l
+          ON l.household_id = s.household_id AND l.id = s.location_id
+        WHERE s.household_id = %s
+        ORDER BY s.created_at ASC, s.id ASC
+        """,
+        (UUID(household_id),),
+    ).fetchall()
     return [_row_to_scan(row) for row in rows]
 
 
-def upsert_item(conn: sqlite3.Connection, item: InventoryItem) -> InventoryItem:
-    """Insert or update an inventory item."""
-    with conn:
-        conn.execute(
-            """
-            INSERT INTO inventory_items (
-                id, name, category, storage_location, position_note, storage_tip,
-                quantity_note, status, missed_scans, last_seen_scan_id, bought_at,
-                expires_at, resolved_at, created_at, updated_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                category = excluded.category,
-                storage_location = excluded.storage_location,
-                position_note = excluded.position_note,
-                storage_tip = excluded.storage_tip,
-                quantity_note = excluded.quantity_note,
-                status = excluded.status,
-                missed_scans = excluded.missed_scans,
-                last_seen_scan_id = excluded.last_seen_scan_id,
-                bought_at = excluded.bought_at,
-                expires_at = excluded.expires_at,
-                resolved_at = excluded.resolved_at,
-                updated_at = excluded.updated_at
-            """,
-            (
-                item.id,
-                item.name,
-                item.category,
-                item.storage_location.value if item.storage_location else None,
-                item.position_note,
-                item.storage_tip,
-                item.quantity_note,
-                item.status.value,
-                item.missed_scans,
-                item.last_seen_scan_id,
-                item.bought_at.isoformat(),
-                item.expires_at.isoformat() if item.expires_at else None,
-                item.resolved_at.isoformat() if item.resolved_at else None,
-                item.created_at.isoformat(),
-                item.updated_at.isoformat(),
-            ),
+def upsert_item(
+    conn: psycopg.Connection,
+    household_id: str,
+    item: InventoryItem,
+) -> InventoryItem:
+    """Insert or update an item scoped to the household."""
+    location_id = _location_id(conn, household_id, item.storage_location)
+    conn.execute(
+        """
+        INSERT INTO items (
+            id, household_id, location_id, label, name, category,
+            position_note, storage_tip, quantity_note, status, missed_scans,
+            last_seen_scan_id, bought_at, expires_at, resolved_at,
+            last_user_action_at, created_at, updated_at
         )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (id) DO UPDATE SET
+            location_id = excluded.location_id,
+            label = excluded.label,
+            name = excluded.name,
+            category = excluded.category,
+            position_note = excluded.position_note,
+            storage_tip = excluded.storage_tip,
+            quantity_note = excluded.quantity_note,
+            status = excluded.status,
+            missed_scans = excluded.missed_scans,
+            last_seen_scan_id = excluded.last_seen_scan_id,
+            bought_at = excluded.bought_at,
+            expires_at = excluded.expires_at,
+            resolved_at = excluded.resolved_at,
+            last_user_action_at = excluded.last_user_action_at,
+            updated_at = excluded.updated_at
+        """,
+        (
+            UUID(item.id),
+            UUID(household_id),
+            location_id,
+            item.label,
+            item.name,
+            item.category,
+            item.position_note,
+            item.storage_tip,
+            item.quantity_note,
+            item.status.value,
+            item.missed_scans,
+            UUID(item.last_seen_scan_id) if item.last_seen_scan_id else None,
+            item.bought_at,
+            item.expires_at,
+            item.resolved_at,
+            item.last_user_action_at,
+            item.created_at,
+            item.updated_at,
+        ),
+    )
     return item
 
 
-def get_item(conn: sqlite3.Connection, item_id: str) -> InventoryItem | None:
-    """Fetch a single inventory item by deterministic ID."""
-    row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
+def get_item(
+    conn: psycopg.Connection,
+    household_id: str,
+    item_id: str,
+) -> InventoryItem | None:
+    """Fetch one inventory item scoped to the household."""
+    row = conn.execute(
+        """
+        SELECT i.*, l.name AS location_name
+        FROM items i
+        LEFT JOIN locations l
+          ON l.household_id = i.household_id AND l.id = i.location_id
+        WHERE i.id = %s AND i.household_id = %s
+        """,
+        (UUID(item_id), UUID(household_id)),
+    ).fetchone()
     return _row_to_item(row) if row else None
 
 
 def list_items(
-    conn: sqlite3.Connection, *, status: ItemStatus | None = None
+    conn: psycopg.Connection,
+    household_id: str,
+    *,
+    status: ItemStatus | None = None,
 ) -> list[InventoryItem]:
-    """List inventory items, optionally filtered by status."""
-    if status is None:
-        rows = conn.execute("SELECT * FROM inventory_items ORDER BY id ASC").fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT * FROM inventory_items WHERE status = ? ORDER BY id ASC",
-            (status.value,),
-        ).fetchall()
+    """List inventory items for a household, optionally filtered by status."""
+    params: list[object] = [UUID(household_id)]
+    status_clause = ""
+    if status is not None:
+        status_clause = " AND i.status = %s"
+        params.append(status.value)
+    rows = conn.execute(
+        f"""
+        SELECT i.*, l.name AS location_name
+        FROM items i
+        LEFT JOIN locations l
+          ON l.household_id = i.household_id AND l.id = i.location_id
+        WHERE i.household_id = %s{status_clause}
+        ORDER BY i.label ASC
+        """,
+        params,
+    ).fetchall()
     return [_row_to_item(row) for row in rows]
 
 
-def add_usage_log(conn: sqlite3.Connection, entry: UsageLog) -> UsageLog:
-    """Append a telemetry row to usage_log and return it with its assigned ID."""
-    with conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO usage_log (
-                scan_id, tier, provider, model, latency_ms,
-                input_tokens, output_tokens, reasoning_tokens,
-                video_fps_effective, frames_processed, estimated_cost_usd,
-                warnings, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                entry.scan_id,
-                entry.tier.value,
-                entry.provider,
-                entry.model,
-                entry.latency_ms,
-                entry.input_tokens,
-                entry.output_tokens,
-                entry.reasoning_tokens,
-                entry.video_fps_effective,
-                entry.frames_processed,
-                entry.estimated_cost_usd,
-                json.dumps(entry.warnings),
-                entry.created_at.isoformat(),
-            ),
+def insert_item_event(
+    conn: psycopg.Connection,
+    household_id: str,
+    item_id: str,
+    new_status: ItemStatus,
+    *,
+    old_status: ItemStatus | None = None,
+    reason: str,
+    scan_id: str | None = None,
+    user_id: str | None = None,
+) -> None:
+    """Record why an item changed state."""
+    conn.execute(
+        """
+        INSERT INTO item_events (
+            household_id, item_id, scan_id, user_id, old_status, new_status, reason
         )
-    return entry.model_copy(update={"id": cursor.lastrowid})
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            UUID(household_id),
+            UUID(item_id),
+            UUID(scan_id) if scan_id else None,
+            UUID(user_id) if user_id else None,
+            old_status.value if old_status else None,
+            new_status.value,
+            reason,
+        ),
+    )
 
 
-def list_usage_logs(conn: sqlite3.Connection, *, scan_id: str | None = None) -> list[UsageLog]:
-    """List usage_log rows, optionally filtered by scan_id."""
-    if scan_id is None:
-        rows = conn.execute("SELECT * FROM usage_log ORDER BY id ASC").fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT * FROM usage_log WHERE scan_id = ? ORDER BY id ASC",
-            (scan_id,),
-        ).fetchall()
+def add_usage_log(
+    conn: psycopg.Connection,
+    household_id: str,
+    entry: UsageLog,
+) -> UsageLog:
+    """Append a telemetry row scoped to the household."""
+    row = conn.execute(
+        """
+        INSERT INTO usage_log (
+            household_id, scan_id, tier, provider, model, latency_ms,
+            input_tokens, output_tokens, reasoning_tokens,
+            video_fps_effective, frames_processed, estimated_cost_usd,
+            warnings, created_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING id
+        """,
+        (
+            UUID(household_id),
+            UUID(entry.scan_id),
+            entry.tier.value,
+            entry.provider,
+            entry.model,
+            entry.latency_ms,
+            entry.input_tokens,
+            entry.output_tokens,
+            entry.reasoning_tokens,
+            entry.video_fps_effective,
+            entry.frames_processed,
+            entry.estimated_cost_usd,
+            Jsonb(entry.warnings),
+            entry.created_at,
+        ),
+    ).fetchone()
+    return entry.model_copy(update={"id": str(row["id"])})
+
+
+def list_usage_logs(
+    conn: psycopg.Connection,
+    household_id: str,
+    *,
+    scan_id: str | None = None,
+) -> list[UsageLog]:
+    """List usage logs for a household, optionally filtered by scan."""
+    params: list[object] = [UUID(household_id)]
+    scan_clause = ""
+    if scan_id is not None:
+        scan_clause = " AND scan_id = %s"
+        params.append(UUID(scan_id))
+    rows = conn.execute(
+        f"""
+        SELECT *
+        FROM usage_log
+        WHERE household_id = %s{scan_clause}
+        ORDER BY created_at ASC, id ASC
+        """,
+        params,
+    ).fetchall()
     return [_row_to_usage_log(row) for row in rows]

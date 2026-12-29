@@ -43,15 +43,22 @@ class StorageLocation(StrEnum):
 
 
 class ScanStatus(StrEnum):
-    PENDING = "PENDING"
+    AWAITING_UPLOAD = "AWAITING_UPLOAD"
+    QUEUED = "QUEUED"
+    PROCESSING = "PROCESSING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
 
 
 class InventoryItem(_EscenceModel):
-    """Tracked inventory item persisted in SQLite."""
+    """Tracked inventory item persisted in Postgres."""
 
-    id: str = Field(..., min_length=1, description="Deterministic ID, e.g. veg_tomato_01")
+    id: str = Field(..., min_length=1, description="UUID primary key")
+    label: str = Field(
+        ...,
+        min_length=1,
+        description="Readable per-household ID for prompts, e.g. veg_tomato_01",
+    )
     name: str = Field(..., min_length=1)
     category: str | None = Field(
         default=None, description="e.g. vegetable in V1; cosmetics, electronics, or book later"
@@ -78,13 +85,15 @@ class InventoryItem(_EscenceModel):
     resolved_at: date | None = Field(
         default=None, description="Date marked CONSUMED or WASTED"
     )
+    last_user_action_at: datetime | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
     def to_prompt_dict(self) -> dict[str, str | int]:
         """Compact representation sent alongside a scan video (no DB timestamps)."""
         data: dict[str, str | int] = {
-            "id": self.id,
+            "id": self.label,
+            "label": self.label,
             "name": self.name,
             "status": self.status.value,
             "missed_scans": self.missed_scans,
@@ -145,18 +154,19 @@ class ScanResult(_EscenceModel):
 
 
 class ScanRecord(_EscenceModel):
-    """Metadata row stored in the scans SQLite table."""
+    """Metadata row stored in the scans table."""
 
     scan_id: str = Field(..., min_length=1)
     video_path: str = Field(..., min_length=1)
     raw_response_path: str | None = None
     tier: ScanTier = ScanTier.ROUTINE
     location: StorageLocation | None = None
-    status: ScanStatus = ScanStatus.PENDING
+    status: ScanStatus = ScanStatus.PROCESSING
     transcript: str | None = None
     warnings: list[str] = Field(default_factory=list)
     error: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
 
 
 class Digest(_EscenceModel):
@@ -171,7 +181,7 @@ class Digest(_EscenceModel):
 class UsageLog(_EscenceModel):
     """Per-run telemetry stored in usage_log (matches architecture.md core rules)."""
 
-    id: int | None = None
+    id: str | None = None
     scan_id: str = Field(..., min_length=1)
     tier: ScanTier
     provider: str = Field(..., min_length=1)

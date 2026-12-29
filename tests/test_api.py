@@ -2,12 +2,14 @@
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from escence import db, service
 from escence.api.app import create_app
+from escence.context import LOCAL_HOUSEHOLD_ID, LOCAL_USER_ID
 from escence.schemas import (
     InventoryItem,
     ItemStatus,
@@ -27,7 +29,6 @@ CONFIG_PATH = REPO_ROOT / "config.yaml"
 
 def _configure_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ESCENCE_CONFIG_PATH", str(CONFIG_PATH))
-    monkeypatch.setenv("ESCENCE_DB_PATH", str(tmp_path / "escence.db"))
     monkeypatch.setenv("ESCENCE_SCANS_DIR", str(tmp_path / "scans"))
     monkeypatch.setenv("ESCENCE_UPLOADS_DIR", str(tmp_path / "uploads"))
 
@@ -38,6 +39,8 @@ def test_post_scans_saves_upload_and_returns_response(
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
     captured: dict = {}
+    scan_id = str(uuid4())
+    item_id = str(uuid4())
 
     def fake_run_scan(video_path: Path, **kwargs):
         captured["path"] = video_path
@@ -46,7 +49,8 @@ def test_post_scans_saves_upload_and_returns_response(
         today = today_utc()
         obs = ObservedItem(item_id=None, name="Spinach", category="vegetable", seen=True)
         item = InventoryItem(
-            id="veg_spinach_01",
+            id=item_id,
+            label="veg_spinach_01",
             name="Spinach",
             category="vegetable",
             storage_location=kwargs["location"],
@@ -57,7 +61,7 @@ def test_post_scans_saves_upload_and_returns_response(
             storage_tip="fridge",
         )
         scan = ScanRecord(
-            scan_id="scan_api_test",
+            scan_id=scan_id,
             video_path=str(video_path),
             raw_response_path=str(tmp_path / "raw_response.json"),
             tier=kwargs["tier"],
@@ -65,7 +69,7 @@ def test_post_scans_saves_upload_and_returns_response(
             status=ScanStatus.COMPLETED,
         )
         usage = UsageLog(
-            scan_id="scan_api_test",
+            scan_id=scan_id,
             tier=kwargs["tier"],
             provider="glimpse",
             model="glimpse",
@@ -76,12 +80,12 @@ def test_post_scans_saves_upload_and_returns_response(
             warnings=["audio_unavailable"],
         )
         result = ScanResult(
-            scan_id="scan_api_test",
+            scan_id=scan_id,
             observations=[obs],
             warnings=["audio_unavailable"],
         )
         return service.ScanOutcome(
-            scan_id="scan_api_test",
+            scan_id=scan_id,
             raw_response_path=tmp_path / "raw_response.json",
             scan=scan,
             result=result,
@@ -107,18 +111,21 @@ def test_post_scans_saves_upload_and_returns_response(
     body = response.json()
     assert captured["content"] == b"fake-video-bytes"
     assert captured["path"].parent == tmp_path / "uploads"
+    assert captured["kwargs"]["household_id"] == LOCAL_HOUSEHOLD_ID
+    assert captured["kwargs"]["user_id"] == LOCAL_USER_ID
     assert captured["kwargs"]["location"] is StorageLocation.FRIDGE
     assert captured["kwargs"]["tier"] is ScanTier.ROUTINE
     assert captured["kwargs"]["provider"] == "glimpse"
     assert captured["kwargs"]["note"] == "hello"
-    assert body["scan_id"] == "scan_api_test"
+    assert body["scan_id"] == scan_id
     assert body["status"] == "COMPLETED"
     assert body["location"] == "fridge"
     assert body["provider"] == "glimpse"
     assert body["model"] == "glimpse"
     assert body["raw_response_path"] == str(tmp_path / "raw_response.json")
     assert body["observations"][0]["name"] == "Spinach"
-    assert body["items"][0]["id"] == "veg_spinach_01"
+    assert body["items"][0]["id"] == item_id
+    assert body["items"][0]["label"] == "veg_spinach_01"
     assert body["items"][0]["storage_location"] == "fridge"
     assert body["items"][0]["position_note"] == "crisper"
 
@@ -195,18 +202,20 @@ def test_web_ui_is_served() -> None:
 def test_scans_list_and_video_endpoint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    admin_conn,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
     old_video = tmp_path / "old.mov"
     old_video.write_bytes(b"old-video")
     new_video = tmp_path / "new.mp4"
     new_video.write_bytes(b"new-video")
-    conn = db.connect(tmp_path / "escence.db")
-    db.init_db(conn)
-    db.upsert_scan(
-        conn,
+    old_scan_id = str(uuid4())
+    new_scan_id = str(uuid4())
+    db.insert_scan(
+        admin_conn,
+        LOCAL_HOUSEHOLD_ID,
         ScanRecord(
-            scan_id="scan_old",
+            scan_id=old_scan_id,
             video_path=str(old_video),
             tier=ScanTier.ROUTINE,
             location=StorageLocation.FRIDGE,
@@ -214,124 +223,132 @@ def test_scans_list_and_video_endpoint(
             created_at=datetime(2026, 12, 27, 12, 0, tzinfo=UTC),
         ),
     )
-    db.upsert_scan(
-        conn,
+    db.insert_scan(
+        admin_conn,
+        LOCAL_HOUSEHOLD_ID,
         ScanRecord(
-            scan_id="scan_new",
+            scan_id=new_scan_id,
             video_path=str(new_video),
             tier=ScanTier.THOROUGH,
+            location=StorageLocation.FRIDGE,
             status=ScanStatus.FAILED,
             error="provider timeout",
             created_at=datetime(2026, 12, 27, 13, 0, tzinfo=UTC),
         ),
     )
-    conn.close()
 
     client = TestClient(create_app())
     scans = client.get("/scans", params={"limit": 1})
     assert scans.status_code == 200
-    assert [scan["scan_id"] for scan in scans.json()] == ["scan_new"]
+    assert [scan["scan_id"] for scan in scans.json()] == [new_scan_id]
     assert scans.json()[0]["error"] == "provider timeout"
 
     all_scans = client.get("/scans")
-    assert [scan["scan_id"] for scan in all_scans.json()] == ["scan_new", "scan_old"]
+    assert [scan["scan_id"] for scan in all_scans.json()] == [new_scan_id, old_scan_id]
 
-    video = client.get("/scans/scan_old/video")
+    video = client.get(f"/scans/{old_scan_id}/video")
     assert video.status_code == 200
     assert video.content == b"old-video"
     assert "video" in video.headers["content-type"]
 
-    assert client.get("/scans/missing/video").status_code == 404
+    assert client.get(f"/scans/{uuid4()}/video").status_code == 404
 
 
 def test_confirm_item_endpoint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    admin_conn,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
-    conn = db.connect(tmp_path / "escence.db")
-    db.init_db(conn)
-    db.upsert_item(
-        conn,
-        InventoryItem(
-            id="veg_spinach_01",
-            name="Spinach",
-            status=ItemStatus.UNSEEN,
-            missed_scans=2,
-            bought_at=today_utc(),
-        ),
+    spinach = InventoryItem(
+        id=str(uuid4()),
+        label="veg_spinach_01",
+        name="Spinach",
+        storage_location=StorageLocation.FRIDGE,
+        status=ItemStatus.UNSEEN,
+        missed_scans=2,
+        bought_at=today_utc(),
     )
-    db.upsert_item(
-        conn,
-        InventoryItem(
-            id="fruit_apple_01",
-            name="Apple",
-            status=ItemStatus.CONSUMED,
-            bought_at=today_utc(),
-            resolved_at=today_utc(),
-        ),
+    apple = InventoryItem(
+        id=str(uuid4()),
+        label="fruit_apple_01",
+        name="Apple",
+        storage_location=StorageLocation.PANTRY,
+        status=ItemStatus.CONSUMED,
+        bought_at=today_utc(),
+        resolved_at=today_utc(),
     )
-    conn.close()
+    db.upsert_item(admin_conn, LOCAL_HOUSEHOLD_ID, spinach)
+    db.upsert_item(admin_conn, LOCAL_HOUSEHOLD_ID, apple)
+
     client = TestClient(create_app())
 
-    confirmed = client.post("/inventory/veg_spinach_01/confirm")
+    confirmed = client.post(f"/inventory/{spinach.id}/confirm")
     assert confirmed.status_code == 200
     assert confirmed.json()["status"] == "PRESENT"
     assert confirmed.json()["missed_scans"] == 0
 
-    assert client.post("/inventory/missing/confirm").status_code == 404
-    assert client.post("/inventory/fruit_apple_01/confirm").status_code == 409
+    assert client.post(f"/inventory/{uuid4()}/confirm").status_code == 404
+    assert client.post(f"/inventory/{apple.id}/confirm").status_code == 409
 
 
 def test_inventory_digest_resolve_and_usage_endpoints(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    admin_conn,
 ) -> None:
     _configure_env(tmp_path, monkeypatch)
     today = today_utc()
-    conn = db.connect(tmp_path / "escence.db")
-    db.init_db(conn)
-    for item in (
-        InventoryItem(
-            id="veg_spinach_01",
-            name="Spinach",
-            category="vegetable",
-            status=ItemStatus.UNSEEN,
-            missed_scans=1,
-            bought_at=today,
-            expires_at=today,
-        ),
-        InventoryItem(
-            id="dairy_milk_01",
-            name="Milk",
-            category="dairy",
-            status=ItemStatus.PRESENT,
-            bought_at=today,
-            expires_at=today + timedelta(days=2),
-        ),
-        InventoryItem(
-            id="fruit_apple_01",
-            name="Apple",
-            category="fruit",
-            status=ItemStatus.PRESENT,
-            bought_at=today,
-            expires_at=today + timedelta(days=30),
-        ),
-    ):
-        db.upsert_item(conn, item)
-    db.upsert_scan(
-        conn,
+    spinach = InventoryItem(
+        id=str(uuid4()),
+        label="veg_spinach_01",
+        name="Spinach",
+        category="vegetable",
+        storage_location=StorageLocation.FRIDGE,
+        status=ItemStatus.UNSEEN,
+        missed_scans=1,
+        bought_at=today,
+        expires_at=today,
+    )
+    milk = InventoryItem(
+        id=str(uuid4()),
+        label="dairy_milk_01",
+        name="Milk",
+        category="dairy",
+        storage_location=StorageLocation.FRIDGE,
+        status=ItemStatus.PRESENT,
+        bought_at=today,
+        expires_at=today + timedelta(days=2),
+    )
+    apple = InventoryItem(
+        id=str(uuid4()),
+        label="fruit_apple_01",
+        name="Apple",
+        category="fruit",
+        storage_location=StorageLocation.PANTRY,
+        status=ItemStatus.PRESENT,
+        bought_at=today,
+        expires_at=today + timedelta(days=30),
+    )
+    for item in (spinach, milk, apple):
+        db.upsert_item(admin_conn, LOCAL_HOUSEHOLD_ID, item)
+    scan_id = str(uuid4())
+    db.insert_scan(
+        admin_conn,
+        LOCAL_HOUSEHOLD_ID,
         ScanRecord(
-            scan_id="scan_usage_01",
+            scan_id=scan_id,
             video_path="clip.mp4",
             tier=ScanTier.ROUTINE,
+            location=StorageLocation.FRIDGE,
             status=ScanStatus.COMPLETED,
         ),
     )
     db.add_usage_log(
-        conn,
+        admin_conn,
+        LOCAL_HOUSEHOLD_ID,
         UsageLog(
-            scan_id="scan_usage_01",
+            scan_id=scan_id,
             tier=ScanTier.ROUTINE,
             provider="gemini",
             model="gemini-3.5-flash-lite",
@@ -340,7 +357,6 @@ def test_inventory_digest_resolve_and_usage_endpoints(
             output_tokens=5,
         ),
     )
-    conn.close()
 
     client = TestClient(create_app())
 
@@ -355,14 +371,14 @@ def test_inventory_digest_resolve_and_usage_endpoints(
     digest = client.get("/digest", params={"horizon_days": 3})
     assert digest.status_code == 200
     digest_body = digest.json()
-    assert [item["id"] for item in digest_body["unseen"]] == ["veg_spinach_01"]
-    assert [item["id"] for item in digest_body["expiring_soon"]] == [
+    assert [item["label"] for item in digest_body["unseen"]] == ["veg_spinach_01"]
+    assert [item["label"] for item in digest_body["expiring_soon"]] == [
         "veg_spinach_01",
         "dairy_milk_01",
     ]
 
     resolved = client.post(
-        "/inventory/veg_spinach_01/resolve",
+        f"/inventory/{spinach.id}/resolve",
         json={"status": "WASTED", "resolved_at": today.isoformat()},
     )
     assert resolved.status_code == 200
@@ -370,13 +386,13 @@ def test_inventory_digest_resolve_and_usage_endpoints(
     assert resolved.json()["resolved_at"] == today.isoformat()
 
     missing = client.post(
-        "/inventory/missing_item/resolve",
+        f"/inventory/{uuid4()}/resolve",
         json={"status": "CONSUMED"},
     )
     assert missing.status_code == 404
 
     invalid = client.post(
-        "/inventory/dairy_milk_01/resolve",
+        f"/inventory/{milk.id}/resolve",
         json={"status": "PRESENT"},
     )
     assert invalid.status_code == 422
@@ -384,6 +400,6 @@ def test_inventory_digest_resolve_and_usage_endpoints(
     usage = client.get("/usage")
     assert usage.status_code == 200
     assert len(usage.json()) == 1
-    assert usage.json()[0]["scan_id"] == "scan_usage_01"
-    assert len(client.get("/usage", params={"scan_id": "scan_usage_01"}).json()) == 1
-    assert client.get("/usage", params={"scan_id": "other"}).json() == []
+    assert usage.json()[0]["scan_id"] == scan_id
+    assert len(client.get("/usage", params={"scan_id": scan_id}).json()) == 1
+    assert client.get("/usage", params={"scan_id": str(uuid4())}).json() == []

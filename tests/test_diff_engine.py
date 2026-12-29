@@ -1,6 +1,7 @@
 """Offline tests for deterministic inventory state transitions."""
 
 from datetime import date
+from uuid import uuid4
 
 from escence.diff_engine import process_scan
 from escence.schemas import (
@@ -24,7 +25,8 @@ def _item(
     missed_scans: int = 0,
 ) -> InventoryItem:
     return InventoryItem(
-        id=item_id,
+        id=str(uuid4()),
+        label=item_id,
         name=name,
         category=category,
         storage_location=storage_location,
@@ -48,7 +50,7 @@ def _result(*observations: ObservedItem) -> ScanResult:
 
 
 def _observed(item: InventoryItem, **kwargs) -> ObservedItem:
-    data = {"item_id": item.id, "name": item.name}
+    data = {"item_id": item.label, "name": item.name}
     data.update(kwargs)
     return ObservedItem(**data)
 
@@ -57,7 +59,7 @@ def test_seen_item_resets_misses_updates_expiry_and_moves_location() -> None:
     item = _item(missed_scans=1)
     result = _result(
         ObservedItem(
-            item_id=item.id,
+            item_id=item.label,
             name="Tomatoes",
             observed_expires_at=date(2027, 1, 5),
             location="island",
@@ -100,12 +102,12 @@ def test_three_misses_in_a_row_stay_unseen() -> None:
             today=TODAY,
         )
         items = diff.items
-        by_id = {item.id: item for item in items}
-        assert by_id[tomato.id].status is ItemStatus.UNSEEN
-        assert by_id[tomato.id].missed_scans == scan_number
-        assert by_id[tomato.id].resolved_at is None
-        assert by_id[milk.id].status is ItemStatus.PRESENT
-        assert by_id[milk.id].missed_scans == 0
+        by_label = {item.label: item for item in items}
+        assert by_label[tomato.label].status is ItemStatus.UNSEEN
+        assert by_label[tomato.label].missed_scans == scan_number
+        assert by_label[tomato.label].resolved_at is None
+        assert by_label[milk.label].status is ItemStatus.PRESENT
+        assert by_label[milk.label].missed_scans == 0
 
 
 def test_empty_spot_consumes_only_matching_item() -> None:
@@ -120,12 +122,12 @@ def test_empty_spot_consumes_only_matching_item() -> None:
         location=StorageLocation.FRIDGE,
         today=TODAY,
     )
-    by_id = {item.id: item for item in diff.items}
+    by_label = {item.label: item for item in diff.items}
 
-    assert by_id[tomato.id].status is ItemStatus.CONSUMED
-    assert by_id[tomato.id].resolved_at == TODAY
-    assert by_id[milk.id].status is ItemStatus.UNSEEN
-    assert by_id[milk.id].missed_scans == 1
+    assert by_label[tomato.label].status is ItemStatus.CONSUMED
+    assert by_label[tomato.label].resolved_at == TODAY
+    assert by_label[milk.label].status is ItemStatus.UNSEEN
+    assert by_label[milk.label].missed_scans == 1
 
 
 def test_narrated_finish_for_item_in_another_location() -> None:
@@ -157,12 +159,12 @@ def test_unassigned_item_is_not_missed() -> None:
         location=StorageLocation.FRIDGE,
         today=TODAY,
     )
-    by_id = {item.id: item for item in diff.items}
+    by_label = {item.label: item for item in diff.items}
 
-    assert by_id[tomato.id].status is ItemStatus.PRESENT
-    assert by_id[tomato.id].missed_scans == 0
-    assert by_id[tomato.id].storage_location is None
-    assert by_id[milk.id].status is ItemStatus.PRESENT
+    assert by_label[tomato.label].status is ItemStatus.PRESENT
+    assert by_label[tomato.label].missed_scans == 0
+    assert by_label[tomato.label].storage_location is None
+    assert by_label[milk.label].status is ItemStatus.PRESENT
 
 
 def test_new_item_gets_preset_expiry_location_and_resolved_items_stable() -> None:
@@ -186,17 +188,17 @@ def test_new_item_gets_preset_expiry_location_and_resolved_items_stable() -> Non
         today=TODAY,
     )
 
-    by_id = {item.id: item for item in diff.items}
-    assert resolved.id in by_id
-    assert by_id[resolved.id].status is ItemStatus.WASTED
-    assert by_id[resolved.id].resolved_at == date(2026, 12, 24)
-    assert "fruit_banana_01" in by_id
-    assert by_id["fruit_banana_01"].status is ItemStatus.PRESENT
-    assert by_id["fruit_banana_01"].storage_location is StorageLocation.COUNTER
-    assert by_id["fruit_banana_01"].position_note == "countertop"
-    assert by_id["fruit_banana_01"].storage_tip == "outside_dry"
-    assert by_id["fruit_banana_01"].expires_at == date(2027, 1, 1)
-    assert "item_ignored_01" not in by_id
+    by_label = {item.label: item for item in diff.items}
+    assert resolved.label in by_label
+    assert by_label[resolved.label].status is ItemStatus.WASTED
+    assert by_label[resolved.label].resolved_at == date(2026, 12, 24)
+    assert "fruit_banana_01" in by_label
+    assert by_label["fruit_banana_01"].status is ItemStatus.PRESENT
+    assert by_label["fruit_banana_01"].storage_location is StorageLocation.COUNTER
+    assert by_label["fruit_banana_01"].position_note == "countertop"
+    assert by_label["fruit_banana_01"].storage_tip == "outside_dry"
+    assert by_label["fruit_banana_01"].expires_at == date(2027, 1, 1)
+    assert "item_ignored_01" not in by_label
     assert diff.warnings == []
 
 
@@ -214,8 +216,8 @@ def test_new_item_ids_are_deterministic_and_collision_safe() -> None:
         location=StorageLocation.FRIDGE,
         today=TODAY,
     )
-    ids = {item.id for item in diff.items}
-    assert ids == {"veg_tomato_01", "fruit_banana_01"}
+    labels = {item.label for item in diff.items}
+    assert labels == {"veg_tomato_01", "fruit_banana_01"}
 
     second = _result(ObservedItem(name="Tomatoes", category="vegetable", seen=True))
     diff = process_scan(
@@ -225,14 +227,19 @@ def test_new_item_ids_are_deterministic_and_collision_safe() -> None:
         location=StorageLocation.FRIDGE,
         today=date(2026, 12, 27),
     )
-    assert "veg_tomato_02" in {item.id for item in diff.items}
+    assert "veg_tomato_02" in {item.label for item in diff.items}
 
 
 def test_resolved_or_unknown_item_id_seen_becomes_new_item_with_warning() -> None:
     resolved = _item("veg_spinach_01", name="Spinach", status=ItemStatus.WASTED)
     resolved.resolved_at = date(2026, 12, 24)
     result = _result(
-        ObservedItem(item_id=resolved.id, name="Spinach", category="vegetable", seen=True),
+        ObservedItem(
+            item_id=resolved.label,
+            name="Spinach",
+            category="vegetable",
+            seen=True,
+        ),
         ObservedItem(item_id="ghost_99", name="Bananas", category="fruit", seen=True),
     )
 
@@ -243,14 +250,14 @@ def test_resolved_or_unknown_item_id_seen_becomes_new_item_with_warning() -> Non
         location=StorageLocation.FRIDGE,
         today=TODAY,
     )
-    by_id = {item.id: item for item in diff.items}
+    by_label = {item.label: item for item in diff.items}
 
-    assert by_id[resolved.id].status is ItemStatus.WASTED
-    assert "veg_spinach_02" in by_id
-    assert by_id["veg_spinach_02"].status is ItemStatus.PRESENT
-    assert "fruit_banana_01" in by_id
+    assert by_label[resolved.label].status is ItemStatus.WASTED
+    assert "veg_spinach_02" in by_label
+    assert by_label["veg_spinach_02"].status is ItemStatus.PRESENT
+    assert "fruit_banana_01" in by_label
     assert len(diff.warnings) == 2
-    assert any(resolved.id in warning for warning in diff.warnings)
+    assert any(resolved.label in warning for warning in diff.warnings)
     assert any("ghost_99" in warning for warning in diff.warnings)
 
 

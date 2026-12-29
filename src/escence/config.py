@@ -11,9 +11,8 @@ from escence.schemas import ScanTier
 
 
 class StorageConfig(BaseModel):
-    """Local paths for SQLite DB and saved scan artifacts."""
+    """Local paths for saved scan artifacts."""
 
-    db_path: Path = Path("data/escence.db")
     scans_dir: Path = Path("data/scans")
     uploads_dir: Path = Path("data/uploads")
 
@@ -59,13 +58,10 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
     data = yaml.safe_load(Path(raw_path).read_text(encoding="utf-8")) or {}
     cfg = AppConfig.model_validate(data)
 
-    db_override = os.environ.get("ESCENCE_DB_PATH")
     scans_override = os.environ.get("ESCENCE_SCANS_DIR")
     uploads_override = os.environ.get("ESCENCE_UPLOADS_DIR")
-    if db_override or scans_override or uploads_override:
+    if scans_override or uploads_override:
         updates: dict[str, Path] = {}
-        if db_override:
-            updates["db_path"] = Path(db_override)
         if scans_override:
             updates["scans_dir"] = Path(scans_override)
         if uploads_override:

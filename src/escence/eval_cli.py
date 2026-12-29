@@ -14,6 +14,7 @@ from escence.schemas import InventoryItem, StorageLocation
 def _item_to_dict(item: InventoryItem) -> dict[str, Any]:
     return {
         "id": item.id,
+        "label": item.label,
         "name": item.name,
         "category": item.category,
         "storage_location": (
@@ -35,26 +36,30 @@ def _compare_items(
     label: str,
 ) -> list[str]:
     errors: list[str] = []
-    by_id = {item.id: item for item in items}
-    expected_ids = {expected["id"] for expected in expected_items}
+    by_label = {item.label: item for item in items}
+    expected_labels = {
+        expected.get("label") or expected.get("id") for expected in expected_items
+    }
 
     for expected in expected_items:
-        expected_id = expected["id"]
-        actual_item = by_id.get(expected_id)
+        expected_label = expected.get("label") or expected.get("id")
+        actual_item = by_label.get(expected_label)
         if actual_item is None:
-            errors.append(f"{label}: missing item '{expected_id}'")
+            errors.append(f"{label}: missing item '{expected_label}'")
             continue
         actual = _item_to_dict(actual_item)
         for key, expected_value in expected.items():
+            if key == "id" and "label" not in expected:
+                continue
             if actual.get(key) != expected_value:
                 errors.append(
-                    f"{label}: item '{expected_id}' field '{key}' "
+                    f"{label}: item '{expected_label}' field '{key}' "
                     f"expected {expected_value!r}, got {actual.get(key)!r}"
                 )
 
-    extra_ids = sorted(set(by_id) - expected_ids)
-    if extra_ids:
-        errors.append(f"{label}: unexpected items {extra_ids}")
+    extra_labels = sorted(set(by_label) - expected_labels)
+    if extra_labels:
+        errors.append(f"{label}: unexpected items {extra_labels}")
     return errors
 
 

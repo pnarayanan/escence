@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from escence.adapters.base import ScanAdapter
+from escence.context import local_context
 from escence.presets import estimate_expiry
 from escence.schemas import ScanTier, StorageLocation, today_utc
 from escence.service import ScanOutcome, run_scan
@@ -50,7 +51,7 @@ def _print_outcome(outcome: ScanOutcome) -> None:
         expires = item.expires_at.isoformat() if item.expires_at else "unknown"
         storage = item.storage_tip or "unknown"
         parts = [
-            item.id,
+            item.label,
             item.name,
             f"status={item.status.value}",
             f"missed={item.missed_scans}",
@@ -74,9 +75,12 @@ def run_single_scan(
     adapter: ScanAdapter | None = None,
 ) -> Path:
     """Run one live scan through the shared service layer and print a summary."""
+    context = local_context()
     outcome = run_scan(
         video_path,
+        household_id=context.household_id,
         location=location,
+        user_id=context.user_id,
         tier=tier,
         provider=provider,
         note=note,

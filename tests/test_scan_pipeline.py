@@ -4,6 +4,7 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -14,6 +15,7 @@ from escence.adapters.glimpse import GlimpseAdapter
 from escence.adapters.registry import resolve_tier_config
 from escence.cli import run_single_scan
 from escence.config import TierConfig, load_config, load_dotenv
+from escence.context import LOCAL_HOUSEHOLD_ID, LOCAL_USER_ID
 from escence.presets import estimate_expiry, lookup_preset
 from escence.schemas import (
     InventoryItem,
@@ -101,15 +103,23 @@ def test_presets_and_label_override() -> None:
 
 def test_load_dotenv_and_config_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("# comment\nESCENCE_DB_PATH=custom.db\nEMPTY_KEY=\n", encoding="utf-8")
-    monkeypatch.delenv("ESCENCE_DB_PATH", raising=False)
+    env_file.write_text(
+        "# comment\n"
+        "ESCENCE_SCANS_DIR=custom_scans\n"
+        "ESCENCE_UPLOADS_DIR=custom_uploads\n"
+        "EMPTY_KEY=\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("ESCENCE_SCANS_DIR", raising=False)
+    monkeypatch.delenv("ESCENCE_UPLOADS_DIR", raising=False)
     monkeypatch.setenv("ESCENCE_SCANS_DIR", str(tmp_path / "scans"))
+    monkeypatch.setenv("ESCENCE_UPLOADS_DIR", str(tmp_path / "uploads"))
 
     load_dotenv(env_file)
     repo_cfg = Path(__file__).resolve().parent.parent / "config.yaml"
     cfg = load_config(repo_cfg)
-    assert cfg.storage.db_path == Path("custom.db")
     assert cfg.storage.scans_dir == tmp_path / "scans"
+    assert cfg.storage.uploads_dir == tmp_path / "uploads"
 
 
 def test_gemini_adapter_uploads_sets_fps_cleans_up_and_logs_tokens() -> None:
@@ -157,9 +167,7 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
 ) -> None:
     video = tmp_path / "fridge.mp4"
     video.write_bytes(b"fake-mp4")
-    db_path = tmp_path / "escence.db"
     scans_dir = tmp_path / "scans"
-    monkeypatch.setenv("ESCENCE_DB_PATH", str(db_path))
     monkeypatch.setenv("ESCENCE_SCANS_DIR", str(scans_dir))
 
     fake = _FakeGeminiClient(
@@ -193,24 +201,25 @@ def test_cli_run_single_scan_persists_raw_json_and_db_rows(
     saved = json.loads(raw_path.read_text(encoding="utf-8"))
     assert saved["model"] == "gemini-3.5-flash-lite"
 
-    conn = db.connect(db_path)
+    conn = db.connect()
     try:
-        scans = db.list_scans(conn)
-        logs = db.list_usage_logs(conn)
-        items = db.list_items(conn)
-        assert len(scans) == 1
-        assert scans[0].status == ScanStatus.COMPLETED
-        assert len(logs) == 1
-        assert logs[0].input_tokens == 900
-        assert len(items) == 1
-        assert items[0].id == "veg_spinach_01"
-        assert items[0].status == ItemStatus.PRESENT
-        assert items[0].missed_scans == 0
-        assert items[0].last_seen_scan_id == scans[0].scan_id
-        assert items[0].expires_at == today_utc() + timedelta(days=5)
-        assert items[0].storage_tip == "fridge"
-        assert items[0].storage_location is StorageLocation.FRIDGE
-        assert items[0].position_note == "crisper"
+        with db.household_transaction(conn, LOCAL_HOUSEHOLD_ID, LOCAL_USER_ID):
+            scans = db.list_scans(conn, LOCAL_HOUSEHOLD_ID)
+            logs = db.list_usage_logs(conn, LOCAL_HOUSEHOLD_ID)
+            items = db.list_items(conn, LOCAL_HOUSEHOLD_ID)
+            assert len(scans) == 1
+            assert scans[0].status == ScanStatus.COMPLETED
+            assert len(logs) == 1
+            assert logs[0].input_tokens == 900
+            assert len(items) == 1
+            assert items[0].label == "veg_spinach_01"
+            assert items[0].status == ItemStatus.PRESENT
+            assert items[0].missed_scans == 0
+            assert items[0].last_seen_scan_id == scans[0].scan_id
+            assert items[0].expires_at == today_utc() + timedelta(days=5)
+            assert items[0].storage_tip == "fridge"
+            assert items[0].storage_location is StorageLocation.FRIDGE
+            assert items[0].position_note == "crisper"
     finally:
         conn.close()
 
@@ -232,13 +241,18 @@ def test_cli_persists_item_state_transitions_across_scans(
 ) -> None:
     video = tmp_path / "fridge.mp4"
     video.write_bytes(b"fake-mp4")
-    db_path = tmp_path / "escence.db"
     scans_dir = tmp_path / "scans"
-    monkeypatch.setenv("ESCENCE_DB_PATH", str(db_path))
     monkeypatch.setenv("ESCENCE_SCANS_DIR", str(scans_dir))
 
-    scan_ids = iter(["scan_test_01", "scan_test_02", "scan_test_03", "scan_test_04"])
-    monkeypatch.setattr("escence.service._make_scan_id", lambda now=None: next(scan_ids))
+    scan_ids = iter(
+        [
+            "11111111-1111-1111-1111-111111111111",
+            "22222222-2222-2222-2222-222222222222",
+            "33333333-3333-3333-3333-333333333333",
+            "44444444-4444-4444-4444-444444444444",
+        ]
+    )
+    monkeypatch.setattr("escence.service._make_scan_id", lambda: next(scan_ids))
 
     payloads = iter(
         [
@@ -315,17 +329,18 @@ def test_cli_persists_item_state_transitions_across_scans(
             adapter=GeminiAdapter(client=fake, poll_seconds=0.0),
         )
 
-    conn = db.connect(db_path)
+    conn = db.connect()
     try:
-        items = db.list_items(conn)
-        scans = db.list_scans(conn)
-        by_id = {item.id: item for item in items}
-        assert len(scans) == 4
-        assert len(items) == 2
-        assert by_id["veg_spinach_01"].status is ItemStatus.UNSEEN
-        assert by_id["veg_spinach_01"].missed_scans == 3
-        assert by_id["veg_spinach_01"].resolved_at is None
-        assert by_id["dairy_egg_01"].status is ItemStatus.PRESENT
+        with db.household_transaction(conn, LOCAL_HOUSEHOLD_ID, LOCAL_USER_ID):
+            items = db.list_items(conn, LOCAL_HOUSEHOLD_ID)
+            scans = db.list_scans(conn, LOCAL_HOUSEHOLD_ID)
+            by_label = {item.label: item for item in items}
+            assert len(scans) == 4
+            assert len(items) == 2
+            assert by_label["veg_spinach_01"].status is ItemStatus.UNSEEN
+            assert by_label["veg_spinach_01"].missed_scans == 3
+            assert by_label["veg_spinach_01"].resolved_at is None
+            assert by_label["dairy_egg_01"].status is ItemStatus.PRESENT
     finally:
         conn.close()
 
@@ -337,50 +352,42 @@ def test_cli_sends_active_items_with_locations_and_shows_diff_warnings(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    admin_conn,
 ) -> None:
     video = tmp_path / "fridge.mp4"
     video.write_bytes(b"fake-mp4")
-    db_path = tmp_path / "escence.db"
     scans_dir = tmp_path / "scans"
-    monkeypatch.setenv("ESCENCE_DB_PATH", str(db_path))
     monkeypatch.setenv("ESCENCE_SCANS_DIR", str(scans_dir))
 
-    conn = db.connect(db_path)
-    db.init_db(conn)
-    db.upsert_item(
-        conn,
-        InventoryItem(
-            id="veg_spinach_01",
-            name="Spinach",
-            category="vegetable",
-            storage_location=StorageLocation.FRIDGE,
-            status=ItemStatus.PRESENT,
-            bought_at=today_utc(),
-        ),
+    spinach = InventoryItem(
+        id=str(uuid4()),
+        label="veg_spinach_01",
+        name="Spinach",
+        category="vegetable",
+        storage_location=StorageLocation.FRIDGE,
+        status=ItemStatus.PRESENT,
+        bought_at=today_utc(),
     )
-    db.upsert_item(
-        conn,
-        InventoryItem(
-            id="pantry_rice_01",
-            name="Rice",
-            category="pantry",
-            storage_location=StorageLocation.PANTRY,
-            status=ItemStatus.UNSEEN,
-            missed_scans=1,
-            bought_at=today_utc(),
-        ),
+    rice = InventoryItem(
+        id=str(uuid4()),
+        label="pantry_rice_01",
+        name="Rice",
+        category="pantry",
+        storage_location=StorageLocation.PANTRY,
+        status=ItemStatus.UNSEEN,
+        missed_scans=1,
+        bought_at=today_utc(),
     )
-    db.upsert_item(
-        conn,
-        InventoryItem(
-            id="item_old_01",
-            name="Old item",
-            storage_location=StorageLocation.FRIDGE,
-            status=ItemStatus.CONSUMED,
-            bought_at=today_utc(),
-        ),
+    old = InventoryItem(
+        id=str(uuid4()),
+        label="item_old_01",
+        name="Old item",
+        storage_location=StorageLocation.FRIDGE,
+        status=ItemStatus.CONSUMED,
+        bought_at=today_utc(),
     )
-    conn.close()
+    for item in (spinach, rice, old):
+        db.upsert_item(admin_conn, LOCAL_HOUSEHOLD_ID, item)
 
     fake = _FakeGeminiClient(
         {
@@ -407,14 +414,10 @@ def test_cli_sends_active_items_with_locations_and_shows_diff_warnings(
     stdout = capsys.readouterr().out
     assert "No usable observations" in stdout
 
-    conn = db.connect(db_path)
-    try:
-        items = db.get_item(conn, "veg_spinach_01")
-        assert items is not None
-        assert items.status is ItemStatus.PRESENT
-        assert items.missed_scans == 0
-    finally:
-        conn.close()
+    items = db.get_item(admin_conn, LOCAL_HOUSEHOLD_ID, spinach.id)
+    assert items is not None
+    assert items.status is ItemStatus.PRESENT
+    assert items.missed_scans == 0
 
 
 def test_glimpse_adapter_uploads_polls_disables_tools_and_parses_fenced_json(

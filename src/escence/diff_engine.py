@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from uuid import uuid4
 
 from escence.presets import estimate_expiry
 from escence.schemas import (
@@ -51,11 +52,11 @@ def _category_prefix(category: str | None) -> str:
     return normalized
 
 
-def _make_item_id(obs: ObservedItem, used_ids: set[str]) -> str:
+def _make_item_label(obs: ObservedItem, used_labels: set[str]) -> str:
     name_slug = _singularize(_slug(obs.name)) or "item"
     base = f"{_category_prefix(obs.category)}_{name_slug}"
     suffix = 1
-    while f"{base}_{suffix:02d}" in used_ids:
+    while f"{base}_{suffix:02d}" in used_labels:
         suffix += 1
     return f"{base}_{suffix:02d}"
 
@@ -89,9 +90,9 @@ def process_scan(
     """
     current_date = today or today_utc()
     warnings: list[str] = []
-    resolved_ids = {item.id for item in current_items if _is_resolved(item)}
-    active_ids = {item.id for item in current_items if not _is_resolved(item)}
-    observations_by_id = {
+    resolved_labels = {item.label for item in current_items if _is_resolved(item)}
+    active_labels = {item.label for item in current_items if not _is_resolved(item)}
+    observations_by_label = {
         obs.item_id: obs for obs in scan_result.observations if obs.item_id
     }
 
@@ -106,7 +107,7 @@ def process_scan(
                 new_observations.append(obs)
             continue
 
-        if obs.item_id in active_ids:
+        if obs.item_id in active_labels:
             continue
 
         if obs.seen:
@@ -117,7 +118,7 @@ def process_scan(
             )
 
     has_actionable_existing = any(
-        obs.item_id in active_ids
+        obs.item_id in active_labels
         and (obs.seen or obs.empty_spot or obs.narrated_finished)
         for obs in scan_result.observations
     )
@@ -138,7 +139,7 @@ def process_scan(
             updated_items.append(item)
             continue
 
-        obs = observations_by_id.get(item.id)
+        obs = observations_by_label.get(item.label)
 
         if obs and (obs.empty_spot or obs.narrated_finished):
             item.status = ItemStatus.CONSUMED
@@ -171,7 +172,7 @@ def process_scan(
 
         updated_items.append(item)
 
-    used_ids = {item.id for item in updated_items}
+    used_labels = {item.label for item in updated_items}
     seen_new_keys: set[tuple[str, str]] = set()
     for obs in new_observations:
         key = (_slug(obs.name), _slug(obs.category or ""))
@@ -179,12 +180,12 @@ def process_scan(
             continue
         seen_new_keys.add(key)
 
-        new_id = _make_item_id(obs, used_ids)
+        new_label = _make_item_label(obs, used_labels)
         if obs.item_id is not None:
-            reason = "resolved" if obs.item_id in resolved_ids else "unknown"
+            reason = "resolved" if obs.item_id in resolved_labels else "unknown"
             warnings.append(
                 f"Seen observation for {reason} item_id '{obs.item_id}' "
-                f"created new item '{new_id}'."
+                f"created new item '{new_label}'."
             )
 
         expires_at, storage_tip = estimate_expiry(
@@ -193,7 +194,8 @@ def process_scan(
             observed_expires_at=obs.observed_expires_at,
         )
         new_item = InventoryItem(
-            id=new_id,
+            id=str(uuid4()),
+            label=new_label,
             name=obs.name,
             category=obs.category,
             storage_location=location,
@@ -206,6 +208,6 @@ def process_scan(
             storage_tip=storage_tip,
         )
         updated_items.append(new_item)
-        used_ids.add(new_id)
+        used_labels.add(new_label)
 
     return DiffResult(items=updated_items, warnings=warnings)
