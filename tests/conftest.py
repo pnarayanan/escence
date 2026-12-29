@@ -13,8 +13,14 @@ os.environ.setdefault(
     "MIGRATION_DATABASE_URL",
     "postgresql://escence_migrator:escence_migrator_dev@localhost:5433/escence_test",
 )
+os.environ.setdefault("ESCENCE_APP_ORIGIN", "https://testserver")
+os.environ.setdefault("ESCENCE_SESSION_SECRET", "test-session-secret")
 
-from escence import db  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from escence import auth, db  # noqa: E402
+from escence.api.app import create_app  # noqa: E402
+from escence.context import LOCAL_USER_ID  # noqa: E402
 from escence.migrate import run_migrations  # noqa: E402
 from escence.schemas import StorageLocation  # noqa: E402
 from escence.seed import seed_local  # noqa: E402
@@ -26,6 +32,9 @@ TABLES = (
     "items",
     "scans",
     "locations",
+    "invites",
+    "sessions",
+    "identities",
     "memberships",
     "households",
     "users",
@@ -60,6 +69,26 @@ def app_conn():
     conn = db.connect()
     yield conn
     conn.close()
+
+
+@pytest.fixture
+def make_client(app_conn):
+    """Build an authenticated TestClient for the given user."""
+
+    def _make(user_id: str) -> TestClient:
+        with app_conn.transaction():
+            token = auth.create_session(app_conn, user_id)
+        client = TestClient(create_app(), base_url="https://testserver")
+        client.cookies.set(auth.SESSION_COOKIE_NAME, token, path="/")
+        client.headers.update({"Origin": "https://testserver"})
+        return client
+
+    return _make
+
+
+@pytest.fixture
+def auth_client(make_client) -> TestClient:
+    return make_client(LOCAL_USER_ID)
 
 
 @pytest.fixture

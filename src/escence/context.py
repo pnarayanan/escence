@@ -13,6 +13,7 @@ class RequestContext:
 
     household_id: str
     user_id: str
+    role: str | None = None
 
 
 def local_context() -> RequestContext:
@@ -22,4 +23,5 @@ def local_context() -> RequestContext:
             "ESCENCE_LOCAL_HOUSEHOLD_ID", LOCAL_HOUSEHOLD_ID
         ),
         user_id=os.environ.get("ESCENCE_LOCAL_USER_ID", LOCAL_USER_ID),
+        role="owner",
     )

@@ -6,12 +6,15 @@ from uuid import UUID
 import psycopg
 
 from escence import db
+from escence.config import load_dotenv
 from escence.context import LOCAL_HOUSEHOLD_ID, LOCAL_USER_ID, RequestContext
 from escence.schemas import StorageLocation
 
 
 def seed_local(conn: psycopg.Connection | None = None) -> RequestContext:
     """Ensure the deterministic local user/household/locations exist."""
+    if conn is None:
+        load_dotenv()
     owns_connection = conn is None
     active_conn = conn or db.connect_admin()
     try:

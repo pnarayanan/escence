@@ -6,11 +6,14 @@ from pathlib import Path
 
 import psycopg
 
+from escence.config import load_dotenv
+
 _MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
 
 def run_migrations(dsn: str | None = None) -> list[str]:
     """Apply any unapplied .sql migrations in name order."""
+    load_dotenv()
     database_url = dsn or os.environ.get("MIGRATION_DATABASE_URL")
     if not database_url:
         raise RuntimeError("MIGRATION_DATABASE_URL is not set")
