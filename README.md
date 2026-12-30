@@ -108,7 +108,8 @@ uv run python -m escence.admin create-invite --email you@example.com --kind new_
 
 Start the API with `uv run python -m escence.api`, open the printed invite URL, and sign in with Google. Claiming the invite creates the household, four default locations (`fridge`, `freezer`, `pantry`, `counter`), and an owner membership. Household members can add custom locations (for example `Garage freezer`) from the web UI or `POST /locations`; the scan picker and inventory sections use the household's configured locations.
 
-Household owners can create join-household invites through
+Household owners can create join-household invites in the web UI under
+**Household → Invite someone to your household**, through
 `POST /households/{household_id}/invites`, or locally through:
 
 ```bash
@@ -117,6 +118,10 @@ uv run python -m escence.admin create-invite \
   --kind join_household \
   --household-id <household-uuid>
 ```
+
+The **Account** menu shows the signed-in role and full household ID with a
+copy button. Only owners see the invite generator; members cannot create
+invites.
 
 The CLI scan command continues to use the seeded local household for local development. The API/web UI require a valid session cookie for all data endpoints, and state-changing requests require a matching `Origin` header. In production (`ESCENCE_ENV=production`), `/docs` and `/openapi.json` are disabled and session cookies are HTTPS-only.
 

@@ -246,11 +246,14 @@ def test_web_ui_is_served() -> None:
     assert "What’s in your kitchen" in index.text
     assert 'id="location-select"' in index.text
     assert 'id="new-location-input"' in index.text
+    assert 'id="household-id"' in index.text
+    assert 'id="invite-form"' in index.text
     assert "mailto:contact@escence.app" in index.text
 
     script = client.get("/static/app.js")
     assert script.status_code == 200
     assert "/inventory" in script.text
+    assert "/invites" in script.text
 
     styles = client.get("/static/styles.css")
     assert styles.status_code == 200

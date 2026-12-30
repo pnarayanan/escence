@@ -1,7 +1,18 @@
 const signInLink = document.getElementById("sign-in-link");
 const authUser = document.getElementById("auth-user");
 const authIdentity = document.getElementById("auth-identity");
+const householdIdEl = document.getElementById("household-id");
+const copyHouseholdIdButton = document.getElementById("copy-household-id");
 const signOutButton = document.getElementById("sign-out-button");
+const inviteSection = document.getElementById("invite-section");
+const inviteForm = document.getElementById("invite-form");
+const inviteEmailInput = document.getElementById("invite-email-input");
+const inviteButton = document.getElementById("invite-button");
+const inviteStatus = document.getElementById("invite-status");
+const inviteResult = document.getElementById("invite-result");
+const inviteResultEmail = document.getElementById("invite-result-email");
+const inviteLinkInput = document.getElementById("invite-link-input");
+const copyInviteButton = document.getElementById("copy-invite-button");
 const signedOut = document.getElementById("signed-out");
 const appContent = document.getElementById("app-content");
 const scanForm = document.getElementById("scan-form");
@@ -28,6 +39,8 @@ const refreshButton = document.getElementById("refresh-button");
 let actionBusy = false;
 let locations = [];
 let scanMode = "sync";
+let currentHouseholdId = "";
+let currentRole = "member";
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -99,7 +112,11 @@ async function refreshAuth() {
   try {
     const me = await api("/auth/me");
     scanMode = me.scan_mode || "sync";
-    authIdentity.textContent = `${me.role || "member"} · ${me.household_id.slice(0, 8)}`;
+    currentHouseholdId = me.household_id || "";
+    currentRole = me.role || "member";
+    authIdentity.textContent = currentRole;
+    householdIdEl.textContent = currentHouseholdId;
+    inviteSection.hidden = currentRole !== "owner";
     authUser.hidden = false;
     signInLink.hidden = true;
     signedOut.hidden = true;
@@ -563,6 +580,102 @@ scanForm.addEventListener("submit", async (event) => {
 });
 
 refreshButton.addEventListener("click", refresh);
+
+async function copyText(value, button, input = null) {
+  if (!value) {
+    return;
+  }
+  let copied = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (!copied) {
+    try {
+      if (input) {
+        input.focus();
+        input.select();
+        copied = document.execCommand("copy");
+      } else {
+        const helper = document.createElement("textarea");
+        helper.value = value;
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.appendChild(helper);
+        helper.select();
+        copied = document.execCommand("copy");
+        helper.remove();
+      }
+    } catch {
+      copied = false;
+    }
+  }
+  if (copied) {
+    const original = button.textContent;
+    button.textContent = "Copied";
+    window.setTimeout(() => {
+      button.textContent = original;
+    }, 1500);
+  } else {
+    if (input) {
+      input.focus();
+      input.select();
+    }
+    button.textContent = "Select & copy";
+    window.setTimeout(() => {
+      button.textContent = input ? "Copy link" : "Copy";
+    }, 2000);
+  }
+}
+
+copyHouseholdIdButton.addEventListener("click", () => {
+  copyText(currentHouseholdId, copyHouseholdIdButton);
+});
+
+copyInviteButton.addEventListener("click", () => {
+  copyText(inviteLinkInput.value, copyInviteButton, inviteLinkInput);
+});
+
+inviteForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = inviteEmailInput.value.trim();
+  if (!email || !currentHouseholdId) {
+    inviteStatus.textContent = "Enter the email address of the person you want to invite.";
+    inviteStatus.className = "status error visible";
+    return;
+  }
+  inviteButton.disabled = true;
+  inviteButton.textContent = "Generating…";
+  inviteResult.hidden = true;
+  inviteStatus.textContent = "Generating invite…";
+  inviteStatus.className = "status visible";
+  try {
+    const invite = await api(
+      `/households/${encodeURIComponent(currentHouseholdId)}/invites`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      }
+    );
+    inviteResultEmail.textContent = invite.email;
+    inviteLinkInput.value = invite.invite_url;
+    inviteResult.hidden = false;
+    inviteStatus.textContent = `Invite ready. Send this link to ${invite.email}; it expires in ${invite.expires_in_days} days.`;
+    inviteStatus.className = "status success visible";
+    inviteEmailInput.value = "";
+  } catch (error) {
+    inviteStatus.textContent = `Could not create invite: ${error.message}`;
+    inviteStatus.className = "status error visible";
+  } finally {
+    inviteButton.disabled = false;
+    inviteButton.textContent = "Generate invite";
+  }
+});
 
 signOutButton.addEventListener("click", async () => {
   try {

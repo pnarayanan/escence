@@ -189,7 +189,7 @@ h3 {
   position: absolute;
   right: 0;
   top: calc(100% + 0.5rem);
-  min-width: 14rem;
+  min-width: 18rem;
   padding: 0.8rem;
   border-radius: 14px;
   background: var(--card);
@@ -209,6 +209,40 @@ h3 {
 
 .account-menu-panel button {
   width: 100%;
+}
+
+.household-id-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-soft);
+}
+
+.household-id-label {
+  grid-column: 1 / -1;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.household-id {
+  min-width: 0;
+  font-size: 0.69rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.household-id-block button {
+  width: auto;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.72rem;
 }
 
 .button-link {
@@ -323,6 +357,7 @@ label {
 }
 
 input[type="text"],
+input[type="email"],
 select {
   width: 100%;
   padding: 0.68rem 0.8rem;
@@ -336,6 +371,7 @@ select {
 }
 
 input[type="text"]:focus,
+input[type="email"]:focus,
 select:focus {
   outline: 3px solid rgb(15 107 94 / 16%);
   border-color: var(--accent);
@@ -810,6 +846,87 @@ button.ok:hover:not(:disabled) {
   word-break: break-word;
 }
 
+.invite-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.invite-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.05rem 1.35rem;
+}
+
+.invite-summary::-webkit-details-marker {
+  display: none;
+}
+
+.invite-heading {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.invite-heading .eyebrow {
+  margin: 0;
+}
+
+.invite-title {
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.invite-panel[open] > .invite-summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.invite-body {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem 1.35rem 1.35rem;
+}
+
+.invite-copy {
+  margin: 0;
+  max-width: 62ch;
+}
+
+.invite-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.invite-form button[type="submit"] {
+  width: auto;
+  padding: 0.7rem 1rem;
+  white-space: nowrap;
+}
+
+.invite-result {
+  margin-top: 0.1rem;
+}
+
+.invite-link-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.invite-link-row input {
+  flex: 1;
+  min-width: 0;
+  background: var(--card-soft);
+  font-size: 0.8rem;
+}
+
+.invite-link-row button {
+  flex-shrink: 0;
+}
+
 .history-card {
   padding: 0;
   overflow: hidden;
@@ -1209,8 +1326,21 @@ button.ok:hover:not(:disabled) {
   }
 
   .grid.two,
-  .principles-grid {
+  .principles-grid,
+  .invite-form {
     grid-template-columns: 1fr;
+  }
+
+  .invite-form button[type="submit"] {
+    width: 100%;
+  }
+
+  .invite-link-row {
+    flex-direction: column;
+  }
+
+  .invite-link-row button {
+    width: 100%;
   }
 
   .item {
