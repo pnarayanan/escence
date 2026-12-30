@@ -907,7 +907,21 @@ button.ok:hover:not(:disabled) {
 .landing-footer .wrap {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 1rem;
+}
+
+.app-footer a,
+.landing-footer a {
+  color: var(--ink-soft);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.app-footer a:hover,
+.landing-footer a:hover {
+  color: var(--accent-dark);
+  text-decoration: underline;
 }
 
 /* Landing page */

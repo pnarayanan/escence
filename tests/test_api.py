@@ -246,6 +246,7 @@ def test_web_ui_is_served() -> None:
     assert "What’s in your kitchen" in index.text
     assert 'id="location-select"' in index.text
     assert 'id="new-location-input"' in index.text
+    assert "mailto:contact@escence.app" in index.text
 
     script = client.get("/static/app.js")
     assert script.status_code == 200
@@ -261,6 +262,7 @@ def test_landing_page_served_on_apex_host() -> None:
     assert landing.status_code == 200
     assert "Know what you have. Waste less." in landing.text
     assert "https://app.escence.app/" in landing.text
+    assert "mailto:contact@escence.app" in landing.text
 
     app_client = TestClient(create_app(), base_url="https://app.escence.app")
     app_page = app_client.get("/")
