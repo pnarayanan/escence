@@ -10,6 +10,7 @@ api:
   allowed_providers: [gemini, glimpse]
   allowed_tiers: [routine, thorough, reanalyze]
   max_upload_bytes: 78643200  # 75 MB
+  scanning_enabled: true
 
 tiers:
   routine:

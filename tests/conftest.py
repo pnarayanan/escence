@@ -15,6 +15,9 @@ os.environ.setdefault(
 )
 os.environ.setdefault("ESCENCE_APP_ORIGIN", "https://testserver")
 os.environ.setdefault("ESCENCE_SESSION_SECRET", "test-session-secret")
+# Tests must not depend on real Google OAuth credentials in a local .env.
+os.environ["GOOGLE_CLIENT_ID"] = "test-client-id"
+os.environ["GOOGLE_CLIENT_SECRET"] = "test-client-secret"
 
 from fastapi.testclient import TestClient  # noqa: E402
 

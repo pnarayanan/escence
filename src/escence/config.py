@@ -34,6 +34,7 @@ class ApiConfig(BaseModel):
     allowed_providers: list[str] = Field(default_factory=lambda: ["gemini", "glimpse"])
     allowed_tiers: list[ScanTier] = Field(default_factory=lambda: list(ScanTier))
     max_upload_bytes: int = Field(default=75 * 1024 * 1024, gt=0)
+    scanning_enabled: bool = True
 
 
 class AppConfig(BaseModel):
@@ -76,5 +77,12 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         if uploads_override:
             updates["uploads_dir"] = Path(uploads_override)
         cfg = cfg.model_copy(update={"storage": cfg.storage.model_copy(update=updates)})
+
+    scanning_override = os.environ.get("ESCENCE_SCANNING_ENABLED")
+    if scanning_override is not None:
+        enabled = scanning_override.strip().lower() not in {"0", "false", "no", "off"}
+        cfg = cfg.model_copy(
+            update={"api": cfg.api.model_copy(update={"scanning_enabled": enabled})}
+        )
 
     return cfg

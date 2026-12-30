@@ -104,6 +104,25 @@ def test_production_disables_docs(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.get("/openapi.json").status_code == 404
 
 
+def test_api_returns_503_when_scanning_disabled(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    auth_client,
+) -> None:
+    uploads = tmp_path / "uploads"
+    monkeypatch.setenv("ESCENCE_SCANS_DIR", str(tmp_path / "scans"))
+    monkeypatch.setenv("ESCENCE_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("ESCENCE_SCANNING_ENABLED", "false")
+    response = auth_client.post(
+        "/scans",
+        files={"video": ("fridge.mp4", b"fake-video", "video/mp4")},
+        data={"location": "fridge"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "scanning_disabled"
+    assert not uploads.exists() or not any(uploads.iterdir())
+
+
 def test_api_rejects_disallowed_provider_and_oversized_upload(
     auth_client,
     monkeypatch: pytest.MonkeyPatch,

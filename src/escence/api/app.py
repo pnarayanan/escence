@@ -337,6 +337,12 @@ def create_app() -> FastAPI:
             ) from None
 
         cfg = load_config()
+        if not cfg.api.scanning_enabled:
+            raise _api_error(
+                503,
+                "scanning_disabled",
+                "Scanning is currently disabled",
+            )
         if scan_tier not in cfg.api.allowed_tiers:
             raise _api_error(403, "tier_not_allowed", "That scan tier is not allowed")
         provider_override = provider.strip() if provider else None
