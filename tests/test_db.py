@@ -28,6 +28,45 @@ def test_migrations_are_idempotent(admin_conn: psycopg.Connection) -> None:
     assert applied["count"] >= 1
 
 
+def test_custom_location_round_trips(
+    app_conn: psycopg.Connection,
+    admin_conn: psycopg.Connection,
+    make_household,
+) -> None:
+    household = make_household(house_name="Custom locations")
+    household_id = household["household_id"]
+    with admin_conn.transaction():
+        admin_conn.execute(
+            "INSERT INTO locations (household_id, name) VALUES (%s, %s)",
+            (household_id, "garage_freezer"),
+        )
+
+    with db.household_transaction(app_conn, household_id, household["user_id"]):
+        assert "garage_freezer" in db.list_locations(app_conn, household_id)
+        item = InventoryItem(
+            id=str(uuid4()),
+            label="frozen_peas_01",
+            name="Frozen peas",
+            storage_location=StorageLocation("Garage Freezer"),
+        )
+        db.upsert_item(app_conn, household_id, item)
+        fetched = db.get_item(app_conn, household_id, item.id)
+        assert fetched is not None
+        assert fetched.storage_location == "garage_freezer"
+        assert fetched.storage_location.value == "garage_freezer"
+
+        scan_id = str(uuid4())
+        scan = ScanRecord(
+            scan_id=scan_id,
+            video_path="garage.mp4",
+            location=StorageLocation("garage_freezer"),
+        )
+        db.insert_scan(app_conn, household_id, scan)
+        fetched_scan = db.get_scan(app_conn, household_id, scan_id)
+        assert fetched_scan is not None
+        assert fetched_scan.location == "garage_freezer"
+
+
 def test_scan_insert_update_get_and_list(
     app_conn: psycopg.Connection,
     make_household,

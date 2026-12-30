@@ -38,7 +38,7 @@ Out of scope for v1 (schema fields remain compatible):
    - Seen -> `PRESENT` (reset `missed_scans = 0`).
    - Misses alone never consume an item; it stays `UNSEEN` and `missed_scans` keeps counting.
    - Only an empty spot, narrated finish, or explicit user action resolves an item (`CONSUMED` or `WASTED` with `resolved_at`).
-   - Each scan covers one user-selected storage location; only items in that location can be missed.
+   - Each scan covers one household-configured storage location (seeded defaults plus optional custom names); only items in that location can be missed.
    - Empty-spot or narrated-finish signals apply only to the matching item ID, wherever it is stored.
 3. **Expiry dates:** use `observed_expires_at` when a label date is detected; otherwise compute `bought_at + preset_shelf_life_days`.
 4. **Audio degradation:** missing or failed transcription records a warning and does not fail the scan.
@@ -48,7 +48,7 @@ Out of scope for v1 (schema fields remain compatible):
 ## Layers
 
 - **Models (`src/escence/schemas.py`):** Pydantic v2 contracts shared across adapters, transition logic, and storage.
-- **Storage (`src/escence/migrations/`, `src/escence/db.py`):** Postgres persistence behind household-scoped functions with row-level security returning Pydantic models.
+- **Storage (`src/escence/migrations/`, `src/escence/db.py`):** Postgres persistence behind household-scoped functions with row-level security returning Pydantic models; the `locations` table holds seeded defaults and household-defined names.
 - **Config (`config.yaml`, `src/escence/config.py`):** Maps `routine`, `thorough`, and `reanalyze` tiers to provider adapters, sets local paths, and defines server-side API limits/allowlists.
 - **Auth (`src/escence/auth.py`, `src/escence/admin.py`):** Validates OIDC claims, stores hashed sessions, claims single-use invites, and creates household memberships.
 - **Presets (`src/escence/presets.py`):** Shelf-life windows and storage tips for common vegetables, used when no label date is visible.

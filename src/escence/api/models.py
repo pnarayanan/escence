@@ -76,3 +76,15 @@ class CurrentContextResponse(BaseModel):
     user_id: str
     household_id: str
     role: str | None = None
+
+
+class LocationCreateRequest(BaseModel):
+    """Household-defined storage location request."""
+
+    name: str = Field(..., min_length=1, max_length=60)
+
+
+class LocationResponse(BaseModel):
+    """Configured storage location for the current household."""
+
+    name: str

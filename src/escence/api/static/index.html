@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#16453f">
-    <title>Escence</title>
+    <title>Escence — Know what you have. Waste less.</title>
+    <link rel="icon" type="image/svg+xml" href="/static/mark.svg">
     <link rel="stylesheet" href="/static/styles.css">
   </head>
   <body class="app-page">
@@ -12,20 +13,23 @@
       <div class="wrap">
         <div class="topbar">
           <a class="brand" href="/" aria-label="Escence home">
-            <span class="brand-mark" aria-hidden="true"></span>
+            <img class="brand-mark" src="/static/mark.svg" alt="">
             <span>escence</span>
           </a>
           <div class="auth-bar">
             <a id="sign-in-link" class="button-link" href="/auth/login">Sign in with Google</a>
-            <div id="auth-user" class="auth-user" hidden>
-              <span id="auth-identity" class="auth-identity"></span>
-              <button type="button" id="sign-out-button" class="ghost small">Sign out</button>
-            </div>
+            <details id="auth-user" class="account-menu" hidden>
+              <summary>Account</summary>
+              <div class="account-menu-panel">
+                <span id="auth-identity" class="auth-identity"></span>
+                <button type="button" id="sign-out-button" class="ghost small">Sign out</button>
+              </div>
+            </details>
           </div>
         </div>
         <div class="app-tagline">
-          <span class="eyebrow">Short-video inventory</span>
-          <p>See what you have. Use it before it expires.</p>
+          <span class="eyebrow">A kitchen with a memory</span>
+          <p>Know what you have. Waste less.</p>
         </div>
       </div>
     </header>
@@ -68,37 +72,44 @@
             <label>
               Storage location
               <select id="location-select" name="location" required>
-                <option value="" selected disabled>Select a location</option>
-                <option value="fridge">Fridge</option>
-                <option value="freezer">Freezer</option>
-                <option value="pantry">Pantry</option>
-                <option value="counter">Counter</option>
+                <option value="" selected disabled>Loading locations…</option>
               </select>
             </label>
-            <div class="grid two">
-              <label>
-                Provider
-                <select name="provider" id="provider-select">
-                  <option value="">Default from config</option>
-                  <option value="gemini">Gemini</option>
-                  <option value="glimpse">Glimpse (slower)</option>
-                </select>
-              </label>
-              <label>
-                Tier
-                <select name="tier" id="tier-select">
-                  <option value="routine" selected>Routine</option>
-                  <option value="thorough">Thorough</option>
-                  <option value="reanalyze">Reanalyze</option>
-                </select>
-              </label>
-            </div>
+            <details class="advanced-options">
+              <summary>Advanced options</summary>
+              <div class="grid two">
+                <label>
+                  Provider
+                  <select name="provider" id="provider-select">
+                    <option value="">Default (Gemini)</option>
+                    <option value="gemini">Gemini</option>
+                    <option value="glimpse">Glimpse (slower)</option>
+                  </select>
+                </label>
+                <label>
+                  Tier
+                  <select name="tier" id="tier-select">
+                    <option value="routine" selected>Routine</option>
+                    <option value="thorough">Thorough</option>
+                    <option value="reanalyze">Reanalyze</option>
+                  </select>
+                </label>
+              </div>
+            </details>
             <label>
               Optional note
               <input id="note-input" name="note" type="text" placeholder="e.g. finished the spinach">
             </label>
             <button type="submit" id="scan-button" class="btn primary full">Run scan</button>
           </form>
+          <details class="location-manager">
+            <summary>Add another location</summary>
+            <div class="location-add-row">
+              <input id="new-location-input" type="text" maxlength="60" placeholder="e.g. Garage freezer" aria-label="New location name">
+              <button type="button" id="add-location-button" class="btn secondary small">Add</button>
+            </div>
+            <div id="location-status" class="status" role="status" aria-live="polite"></div>
+          </details>
           <div id="scan-status" class="status" role="status" aria-live="polite"></div>
           <div id="scan-result"></div>
         </section>
@@ -123,28 +134,32 @@
           </div>
         </section>
 
-        <section class="card card-wide" id="scans-section">
-          <div class="section-head">
-            <div>
-              <p class="eyebrow">History</p>
-              <h2>Recent scans</h2>
-            </div>
-            <span id="scans-count" class="muted"></span>
-          </div>
-          <div id="scan-list" class="item-list">
-            <p class="muted">Loading…</p>
-          </div>
-        </section>
-
         <section class="card card-wide" id="inventory-section">
           <div class="section-head">
             <div>
               <p class="eyebrow">Inventory</p>
-              <h2>Everything we’re tracking</h2>
+              <h2>What’s in your kitchen</h2>
             </div>
             <span id="inventory-count" class="muted"></span>
           </div>
-          <div id="inventory-list" class="item-list"></div>
+          <div id="inventory-list" class="location-sections">
+            <p class="muted">Loading…</p>
+          </div>
+        </section>
+
+        <section class="card card-wide history-card" id="scans-section">
+          <details class="history-panel">
+            <summary class="history-summary">
+              <span class="history-heading">
+                <span class="eyebrow">History</span>
+                <span class="history-title">Recent scans</span>
+              </span>
+              <span id="scans-count" class="muted"></span>
+            </summary>
+            <div id="scan-list" class="item-list history-list">
+              <p class="muted">Loading…</p>
+            </div>
+          </details>
         </section>
       </div>
     </main>
@@ -152,7 +167,7 @@
     <footer class="app-footer">
       <div class="wrap">
         <span>Escence</span>
-        <span class="muted">Short-video inventory and expiry tracking.</span>
+        <span class="muted">Know what you have. Waste less.</span>
       </div>
     </footer>
 

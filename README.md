@@ -1,8 +1,8 @@
 # Escence
 
-A short-video inventory and expiry tracker for everyday items.
+**Know what you have. Waste less.**
 
-Point a short video pan at a fridge, shelf, cabinet, or kitchen counter. Escence uses a video-capable model to notice what is there, then keeps item history with explicit rules: what was seen, what is running low, what was used, and what is likely to expire. The goal is a practical, inspectable local tool, not a black box that asks a model to remember your inventory.
+Escence is a kitchen inventory and expiry tracker for everyday items. Record a short video pan of a fridge, shelf, cabinet, or counter; Escence uses a video-capable model to notice what is there, then keeps item history with explicit rules: what was seen, what is running low, what was used, and what is likely to expire. The goal is a practical, inspectable local tool, not a black box that asks a model to remember your inventory.
 
 ## Design ideas
 
@@ -21,10 +21,10 @@ Early prototype. The tested path currently includes:
 - Google OIDC sign-in, hashed server-side sessions, invite-only onboarding, and owner join invites
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with shelf-life presets and label-date override
-- Shared service layer for scan execution, inventory, resolution, and daily digest
-- Local FastAPI endpoints for scans, inventory, resolution, digest, and usage
+- Shared service layer for scan execution, household locations, inventory, resolution, and daily digest
+- Local FastAPI endpoints for scans, locations, inventory, resolution, digest, and usage
 - Server-side provider/tier allowlist, upload size limits, safe API errors, and CSRF origin checks
-- Mobile-friendly web UI served by FastAPI with sign-in/out state
+- Mobile-friendly web UI served by FastAPI with sign-in/out state, location-grouped inventory, and compact expandable scan history
 - Offline replay fixtures and an evaluation CLI
 - Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
 - Offline tests, Ruff checks, and GitHub Actions CI
@@ -99,7 +99,7 @@ Create the first new-household invite from the operator CLI:
 uv run python -m escence.admin create-invite --email you@example.com --kind new_household
 ```
 
-Start the API with `uv run python -m escence.api`, open the printed invite URL, and sign in with Google. Claiming the invite creates the household, its four locations, and an owner membership.
+Start the API with `uv run python -m escence.api`, open the printed invite URL, and sign in with Google. Claiming the invite creates the household, four default locations (`fridge`, `freezer`, `pantry`, `counter`), and an owner membership. Household members can add custom locations (for example `Garage freezer`) from the web UI or `POST /locations`; the scan picker and inventory sections use the household's configured locations.
 
 Household owners can create join-household invites through
 `POST /households/{household_id}/invites`, or locally through:
@@ -160,12 +160,13 @@ uv run python -m escence.api
 # Interactive docs: http://127.0.0.1:8000/docs
 ```
 
-The web UI supports phone video capture/upload, a required storage-location
-picker, recent scans with uploaded-video preview, inventory viewing, a daily
-`UNSEEN` / expiring-soon check, and per-item `Still here`, `Consumed`, and
-`Wasted` actions. Signed-out visitors see a sign-in prompt; the apex host
-(`escence.app`) serves the public landing page while `app.escence.app` serves
-the application.
+The web UI supports phone video capture/upload, a household-aware storage-location
+picker with inline add-location support, inventory grouped into per-location
+sections, a collapsed scan-history panel with per-scan details and uploaded-video
+preview, a daily `UNSEEN` / expiring-soon check, and per-item `Still here`,
+`Consumed`, and `Wasted` actions. Signed-out visitors see a sign-in prompt; the
+apex host (`escence.app`) serves the public landing page while
+`app.escence.app` serves the application.
 
 Auth endpoints:
 
@@ -181,6 +182,8 @@ Authenticated data endpoints:
 - `GET /scans` — recent safe scan summaries newest-first, optional `?limit=20`
 - `GET /scans/{scan_id}/video` — stream the uploaded video for a scan
 - `GET /inventory` — list inventory, optional `?status=UNSEEN`
+- `GET /locations` — list the household's configured storage locations
+- `POST /locations` — add a household location (`{"name": "Garage freezer"}`; normalized to snake_case)
 - `GET /digest` — daily `UNSEEN` / soon-to-expire summary, optional `?horizon_days=3`
 - `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date
 - `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses

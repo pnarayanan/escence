@@ -163,6 +163,53 @@ def test_post_scans_rejects_unsupported_upload_type(
     assert invalid_location.status_code == 422
 
 
+def test_locations_endpoint_lists_and_creates_custom_locations(auth_client) -> None:
+    listed = auth_client.get("/locations")
+    assert listed.status_code == 200
+    assert [row["name"] for row in listed.json()] == [
+        "counter",
+        "freezer",
+        "fridge",
+        "pantry",
+    ]
+
+    created = auth_client.post("/locations", json={"name": "Garage Freezer"})
+    assert created.status_code == 201
+    assert created.json() == {"name": "garage_freezer"}
+
+    listed_again = auth_client.get("/locations")
+    assert "garage_freezer" in {row["name"] for row in listed_again.json()}
+
+    duplicate = auth_client.post("/locations", json={"name": "garage-freezer"})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["code"] == "location_exists"
+
+    invalid = auth_client.post("/locations", json={"name": "!!!"})
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"]["code"] == "invalid_location_name"
+
+
+def test_post_scans_accepts_household_custom_location(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    auth_client,
+) -> None:
+    _configure_env(tmp_path, monkeypatch)
+    created = auth_client.post("/locations", json={"name": "Garage Freezer"})
+    assert created.status_code == 201
+
+    def failing_run_scan(video_path: Path, **kwargs):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(service, "run_scan", failing_run_scan)
+    response = auth_client.post(
+        "/scans",
+        files={"video": ("garage.mp4", b"fake-video", "video/mp4")},
+        data={"location": "garage_freezer"},
+    )
+    assert response.status_code == 502
+
+
 def test_post_scans_maps_provider_failure_to_502(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -196,7 +243,9 @@ def test_web_ui_is_served() -> None:
     assert "Escence" in index.text
     assert 'capture="environment"' in index.text
     assert "Recent scans" in index.text
+    assert "What’s in your kitchen" in index.text
     assert 'id="location-select"' in index.text
+    assert 'id="new-location-input"' in index.text
 
     script = client.get("/static/app.js")
     assert script.status_code == 200
@@ -210,7 +259,7 @@ def test_landing_page_served_on_apex_host() -> None:
     apex = TestClient(create_app(), base_url="https://escence.app")
     landing = apex.get("/")
     assert landing.status_code == 200
-    assert "A short-video inventory that knows what expires." in landing.text
+    assert "Know what you have. Waste less." in landing.text
     assert "https://app.escence.app/" in landing.text
 
     app_client = TestClient(create_app(), base_url="https://app.escence.app")

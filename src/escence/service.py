@@ -23,13 +23,20 @@ from escence.schemas import (
     ScanTier,
     StorageLocation,
     UsageLog,
+    normalize_location_name,
     today_utc,
     utc_now,
 )
 
+MAX_LOCATION_NAME_LENGTH = 60
+
 
 class ItemNotFoundError(LookupError):
     """Raised when an inventory item does not exist."""
+
+
+class LocationAlreadyExistsError(ValueError):
+    """Raised when a household already has a location with that name."""
 
 
 @dataclass(slots=True)
@@ -63,6 +70,61 @@ def _save_raw_json(scans_dir: Path, scan_id: str, raw_response: dict) -> Path:
 
 def _is_active(item: InventoryItem) -> bool:
     return item.status not in (ItemStatus.CONSUMED, ItemStatus.WASTED)
+
+
+def list_locations(
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> list[str]:
+    """Return the household's configured storage location names."""
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            return db.list_locations(conn, household_id)
+    finally:
+        conn.close()
+
+
+def location_exists(
+    name: str,
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> bool:
+    """Check whether a normalized location name belongs to the household."""
+    normalized = normalize_location_name(name)
+    if not normalized:
+        return False
+    return normalized in list_locations(
+        household_id=household_id,
+        config_path=config_path,
+    )
+
+
+def create_location(
+    name: str,
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> str:
+    """Create a household-defined storage location and return its normalized name."""
+    normalized = normalize_location_name(name)
+    if not normalized:
+        raise ValueError("Location name must contain letters or numbers")
+    if len(normalized) > MAX_LOCATION_NAME_LENGTH:
+        raise ValueError("Location name is too long")
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            created = db.insert_location(conn, household_id, normalized)
+    finally:
+        conn.close()
+    if not created:
+        raise LocationAlreadyExistsError(normalized)
+    return normalized
 
 
 def run_scan(

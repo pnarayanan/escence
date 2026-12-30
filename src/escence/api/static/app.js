@@ -8,6 +8,9 @@ const scanForm = document.getElementById("scan-form");
 const videoInput = document.getElementById("video-input");
 const fileName = document.getElementById("file-name");
 const locationSelect = document.getElementById("location-select");
+const newLocationInput = document.getElementById("new-location-input");
+const addLocationButton = document.getElementById("add-location-button");
+const locationStatus = document.getElementById("location-status");
 const providerSelect = document.getElementById("provider-select");
 const tierSelect = document.getElementById("tier-select");
 const noteInput = document.getElementById("note-input");
@@ -23,6 +26,7 @@ const inventoryCount = document.getElementById("inventory-count");
 const refreshButton = document.getElementById("refresh-button");
 
 let actionBusy = false;
+let locations = [];
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -43,6 +47,18 @@ function formatValue(value, fallback = "unknown") {
 function basename(path) {
   const parts = String(path ?? "").split(/[\\/]/).filter(Boolean);
   return parts.length ? parts[parts.length - 1] : "video";
+}
+
+function formatLocation(value) {
+  const text = String(value ?? "").replaceAll("_", " ").trim();
+  if (!text) {
+    return "Unassigned";
+  }
+  return text.replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function isResolved(item) {
+  return item.status === "CONSUMED" || item.status === "WASTED";
 }
 
 function warningsBlock(warnings) {
@@ -119,14 +135,16 @@ function actionButtons(item) {
   return `<div class="actions">${buttons.join("")}</div>`;
 }
 
-function renderItem(item) {
-  const resolved = item.status === "CONSUMED" || item.status === "WASTED";
-  const meta = [
-    `expires ${escapeHtml(formatValue(item.expires_at))}`,
-    `location ${escapeHtml(formatValue(item.storage_location))}`,
+function renderItem(item, { showLocation = true } = {}) {
+  const resolved = isResolved(item);
+  const meta = [`expires ${escapeHtml(formatValue(item.expires_at))}`];
+  if (showLocation) {
+    meta.push(`location ${escapeHtml(formatLocation(item.storage_location))}`);
+  }
+  meta.push(
     `storage ${escapeHtml(formatValue(item.storage_tip))}`,
-    `missed ${escapeHtml(item.missed_scans ?? 0)}`,
-  ];
+    `missed ${escapeHtml(item.missed_scans ?? 0)}`
+  );
   if (item.position_note) {
     meta.push(`position ${escapeHtml(item.position_note)}`);
   }
@@ -147,17 +165,80 @@ function renderItem(item) {
   `;
 }
 
-function renderList(container, items, emptyText) {
+function renderList(container, items, emptyText, options = {}) {
   if (!items.length) {
     container.innerHTML = `<p class="muted">${escapeHtml(emptyText)}</p>`;
     return;
   }
-  container.innerHTML = items.map(renderItem).join("");
+  container.innerHTML = items.map((item) => renderItem(item, options)).join("");
 }
 
-function renderInventory(items) {
-  inventoryCount.textContent = `${items.length} item${items.length === 1 ? "" : "s"}`;
-  renderList(inventoryList, items, "No inventory yet. Run a scan to get started.");
+function renderInventory(items, configuredLocations) {
+  const active = items.filter((item) => !isResolved(item));
+  const resolved = items.filter(isResolved);
+  inventoryCount.textContent = `${active.length} active item${active.length === 1 ? "" : "s"}`;
+
+  if (!items.length) {
+    inventoryList.innerHTML = `<p class="muted">No inventory yet. Run a scan to get started.</p>`;
+    return;
+  }
+
+  const groups = new Map(configuredLocations.map((name) => [name, []]));
+  const unassigned = [];
+  for (const item of active) {
+    const key = item.storage_location || "";
+    if (groups.has(key)) {
+      groups.get(key).push(item);
+    } else {
+      unassigned.push(item);
+    }
+  }
+
+  const entries = [...groups.entries()];
+  const visibleEntries = active.length
+    ? entries.filter(([, groupItems]) => groupItems.length > 0)
+    : entries;
+  const sections = visibleEntries.map(([location, groupItems]) => {
+    const body = groupItems.length
+      ? groupItems.map((item) => renderItem(item, { showLocation: false })).join("")
+      : `<p class="muted location-empty">Nothing here yet.</p>`;
+    return `
+      <section class="location-section">
+        <div class="location-head">
+          <h3>${escapeHtml(formatLocation(location))}</h3>
+          <span class="location-count">${groupItems.length}</span>
+        </div>
+        <div class="item-list">${body}</div>
+      </section>
+    `;
+  });
+
+  if (unassigned.length) {
+    sections.push(`
+      <section class="location-section">
+        <div class="location-head">
+          <h3>Unassigned</h3>
+          <span class="location-count">${unassigned.length}</span>
+        </div>
+        <div class="item-list">
+          ${unassigned.map((item) => renderItem(item, { showLocation: false })).join("")}
+        </div>
+      </section>
+    `);
+  }
+
+  if (resolved.length) {
+    sections.push(`
+      <details class="resolved-panel">
+        <summary>Resolved items (${resolved.length})</summary>
+        <div class="item-list">
+          ${resolved.map((item) => renderItem(item)).join("")}
+        </div>
+      </details>
+    `);
+  }
+
+  inventoryList.innerHTML = sections.join("");
 }
 
 function renderScans(scans) {
@@ -169,23 +250,23 @@ function renderScans(scans) {
   scanList.innerHTML = scans
     .map((scan) => {
       const created = scan.created_at ? new Date(scan.created_at).toLocaleString() : "unknown";
-      const meta = [`tier ${escapeHtml(scan.tier)}`, `started ${escapeHtml(created)}`];
-      if (scan.location) {
-        meta.unshift(`location ${escapeHtml(scan.location)}`);
-      }
+      const location = scan.location ? formatLocation(scan.location) : "Unknown location";
       const videoUrl = `/scans/${encodeURIComponent(scan.scan_id)}/video`;
       const errorHtml =
         scan.status === "FAILED"
           ? `<div class="meta scan-error">Scan failed. Please try again.</div>`
           : "";
       return `
-        <article class="item ${scan.status === "FAILED" ? "resolved" : ""}">
-          <div class="item-main">
-            <div class="item-title">
-              <span>${escapeHtml(scan.video_name || basename(scan.video_path))}</span>
-              <span class="badge badge-${escapeHtml(scan.status)}">${escapeHtml(scan.status)}</span>
-            </div>
-            <div class="meta">${meta.join(" · ")}</div>
+        <details class="scan-row ${scan.status === "FAILED" ? "failed" : ""}">
+          <summary class="scan-summary">
+            <span class="scan-summary-main">
+              <span class="scan-name">${escapeHtml(scan.video_name || basename(scan.video_path))}</span>
+              <span class="meta">${escapeHtml(location)} · ${escapeHtml(created)}</span>
+            </span>
+            <span class="badge badge-${escapeHtml(scan.status)}">${escapeHtml(scan.status)}</span>
+          </summary>
+          <div class="scan-body">
+            <div class="meta">tier ${escapeHtml(scan.tier)}</div>
             ${errorHtml}
             ${warningsBlock(scan.warnings)}
             <details class="video-preview">
@@ -193,7 +274,7 @@ function renderScans(scans) {
               <video controls preload="metadata" src="${videoUrl}"></video>
             </details>
           </div>
-        </article>
+        </details>
       `;
     })
     .join("");
@@ -231,12 +312,15 @@ function renderScanResult(data) {
 
 async function refresh() {
   try {
-    const [inventory, digest, scans] = await Promise.all([
+    const [inventory, digest, scans, locationData] = await Promise.all([
       api("/inventory"),
       api("/digest"),
       api("/scans?limit=10"),
+      api("/locations"),
     ]);
-    renderInventory(inventory);
+    locations = (locationData || []).map((location) => location.name);
+    renderLocationOptions();
+    renderInventory(inventory, locations);
     renderScans(scans);
     renderList(unseenList, digest.unseen, "Nothing unseen. Nice.");
     renderList(expiringList, digest.expiring_soon, "Nothing expiring soon.");
@@ -287,6 +371,91 @@ async function handleAction(event) {
 
 document.addEventListener("click", handleAction);
 
+const LOCATION_STORAGE_KEY = "escence.lastLocation";
+
+function saveLastLocation(value) {
+  if (!value) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(LOCATION_STORAGE_KEY, value);
+  } catch {
+    // Ignore storage access failures.
+  }
+}
+
+function restoreLastLocation() {
+  try {
+    const saved = window.localStorage.getItem(LOCATION_STORAGE_KEY);
+    if (saved && locations.includes(saved)) {
+      locationSelect.value = saved;
+    }
+  } catch {
+    // Ignore storage access failures (private browsing etc.).
+  }
+}
+
+function renderLocationOptions() {
+  const previous = locationSelect.value;
+  const options = locations
+    .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(formatLocation(name))}</option>`)
+    .join("");
+  const placeholder = locations.length
+    ? "Select a location"
+    : "No locations yet — add one below";
+  locationSelect.innerHTML = `<option value="" disabled>${placeholder}</option>${options}`;
+  locationSelect.value = "";
+  if (previous && locations.includes(previous)) {
+    locationSelect.value = previous;
+  } else {
+    restoreLastLocation();
+  }
+}
+
+async function addLocation() {
+  const name = newLocationInput.value.trim();
+  if (!name) {
+    locationStatus.textContent = "Enter a location name first.";
+    locationStatus.className = "status error visible";
+    return;
+  }
+  addLocationButton.disabled = true;
+  locationStatus.textContent = "Adding location…";
+  locationStatus.className = "status visible";
+  try {
+    const created = await api("/locations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    newLocationInput.value = "";
+    await refresh();
+    if (locations.includes(created.name)) {
+      locationSelect.value = created.name;
+      saveLastLocation(created.name);
+    }
+    locationStatus.textContent = `${formatLocation(created.name)} added.`;
+    locationStatus.className = "status success visible";
+  } catch (error) {
+    locationStatus.textContent = `Could not add location: ${error.message}`;
+    locationStatus.className = "status error visible";
+  } finally {
+    addLocationButton.disabled = false;
+  }
+}
+
+locationSelect.addEventListener("change", () => {
+  saveLastLocation(locationSelect.value);
+});
+
+addLocationButton.addEventListener("click", addLocation);
+newLocationInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    addLocation();
+  }
+});
+
 videoInput.addEventListener("change", () => {
   fileName.textContent = videoInput.files[0]?.name || "No file selected";
 });
@@ -332,6 +501,7 @@ scanForm.addEventListener("submit", async (event) => {
     scanStatus.className = "status success visible";
     renderScanResult(data);
     scanForm.reset();
+    restoreLastLocation();
     fileName.textContent = "No file selected";
     await refresh();
   } catch (error) {
@@ -354,6 +524,8 @@ signOutButton.addEventListener("click", async () => {
     window.location = "/";
   }
 });
+
+restoreLastLocation();
 
 (async () => {
   if (await refreshAuth()) {

@@ -12,6 +12,7 @@
 - [x] **M2.1 FastAPI endpoints:** `POST /scans`, `GET /inventory`, `GET /digest`, `POST /inventory/{item_id}/resolve` (`CONSUMED` or `WASTED` with date), and `GET /usage`.
 - [x] **M2.2 Minimal web UI:** mobile-friendly scan upload, expiring items list with storage tips, and daily check for `UNSEEN` items (`Still here`, `Consumed`, `Wasted`).
 - [x] **M2.3 Household isolation and auth:** Postgres RLS, Google OIDC, hashed sessions, invite-only onboarding, join invites, API hardening, and household-scoped data access.
+- [x] **M2.4 Household locations and dashboard polish:** seeded default locations plus custom household locations, location-grouped inventory sections, inline add-location UI, and compact collapsed scan history.
 
 ## Phase 3: Hosted Service and CI
 

@@ -91,6 +91,37 @@ def _location_id(
     return row["id"]
 
 
+def list_locations(conn: psycopg.Connection, household_id: str) -> list[str]:
+    """List a household's configured storage locations in creation order."""
+    rows = conn.execute(
+        """
+        SELECT name
+        FROM locations
+        WHERE household_id = %s
+        ORDER BY created_at ASC, name ASC
+        """,
+        (UUID(str(household_id)),),
+    ).fetchall()
+    return [row["name"] for row in rows]
+
+
+def insert_location(
+    conn: psycopg.Connection,
+    household_id: str,
+    name: str,
+) -> bool:
+    """Insert a household location; return False if it already exists."""
+    cursor = conn.execute(
+        """
+        INSERT INTO locations (household_id, name)
+        VALUES (%s, %s)
+        ON CONFLICT (household_id, name) DO NOTHING
+        """,
+        (UUID(str(household_id)), name),
+    )
+    return cursor.rowcount == 1
+
+
 def _row_to_scan(row: dict) -> ScanRecord:
     return ScanRecord(
         scan_id=str(row["id"]),

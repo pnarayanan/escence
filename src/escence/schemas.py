@@ -1,9 +1,15 @@
 """Pydantic v2 data models for Escence scans, inventory state, and usage logging."""
 
+import re
 from datetime import UTC, date, datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+def normalize_location_name(value: str) -> str:
+    """Normalize a household location name to a stable snake_case key."""
+    return re.sub(r"[^a-z0-9]+", "_", value.strip().lower()).strip("_")
 
 
 class _EscenceModel(BaseModel):
@@ -36,10 +42,33 @@ class ScanTier(StrEnum):
 
 
 class StorageLocation(StrEnum):
+    """Default locations plus household-defined location names.
+
+    The four members below are seeded by default. Households can add custom
+    locations; those values are created lazily as additional members so existing
+    code can keep using ``StorageLocation`` uniformly.
+    """
+
     FRIDGE = "fridge"
     FREEZER = "freezer"
     PANTRY = "pantry"
     COUNTER = "counter"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "StorageLocation | None":
+        if not isinstance(value, str):
+            return None
+        normalized = normalize_location_name(value)
+        if not normalized:
+            return None
+        existing = cls._value2member_map_.get(normalized)
+        if existing is not None:
+            return existing
+        member = str.__new__(cls, normalized)
+        member._name_ = normalized.upper()
+        member._value_ = normalized
+        cls._value2member_map_[normalized] = member
+        return member
 
 
 class ScanStatus(StrEnum):

@@ -20,6 +20,8 @@ from escence.api.models import (
     CurrentContextResponse,
     InviteRequest,
     InviteResponse,
+    LocationCreateRequest,
+    LocationResponse,
     ResolveRequest,
     ScanResponse,
     ScanSummary,
@@ -332,14 +334,16 @@ def create_app() -> FastAPI:
             scan_tier = ScanTier(tier)
         except ValueError:
             raise _api_error(422, "invalid_tier", f"Unsupported tier '{tier}'") from None
-        try:
-            scan_location = StorageLocation(location)
-        except ValueError:
+        if not service.location_exists(
+            location,
+            household_id=context.household_id,
+        ):
             raise _api_error(
                 422,
                 "invalid_location",
                 f"Unsupported location '{location}'",
-            ) from None
+            )
+        scan_location = StorageLocation(location)
 
         cfg = load_config()
         if not cfg.api.scanning_enabled:
@@ -447,6 +451,35 @@ def create_app() -> FastAPI:
             item_status,
             household_id=context.household_id,
         )
+
+    @app.get("/locations", response_model=list[LocationResponse])
+    def list_locations(
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> list[LocationResponse]:
+        return [
+            LocationResponse(name=name)
+            for name in service.list_locations(household_id=context.household_id)
+        ]
+
+    @app.post("/locations", response_model=LocationResponse, status_code=201)
+    def create_location(
+        body: LocationCreateRequest,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> LocationResponse:
+        try:
+            name = service.create_location(
+                body.name,
+                household_id=context.household_id,
+            )
+        except service.LocationAlreadyExistsError:
+            raise _api_error(
+                409,
+                "location_exists",
+                "That location already exists",
+            ) from None
+        except ValueError as exc:
+            raise _api_error(422, "invalid_location_name", str(exc)) from None
+        return LocationResponse(name=name)
 
     @app.get("/digest", response_model=Digest)
     def get_digest(

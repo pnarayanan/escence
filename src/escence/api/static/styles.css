@@ -146,12 +146,12 @@ h3 {
 }
 
 .brand-mark {
-  width: 1.05rem;
-  height: 1.05rem;
-  border-radius: 50% 45% 50% 45%;
-  background: linear-gradient(135deg, #f6dcae, var(--gold));
-  box-shadow: 0 0 0 4px rgb(255 255 255 / 10%);
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 7px;
   display: inline-block;
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 10%);
+  flex-shrink: 0;
 }
 
 .auth-bar {
@@ -161,17 +161,54 @@ h3 {
   min-height: 2.1rem;
 }
 
-.auth-user {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
+.account-menu {
+  position: relative;
+  color: #fff;
+}
+
+.account-menu summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.48rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 20%);
+  background: rgb(255 255 255 / 12%);
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.account-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.account-menu summary:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+.account-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  min-width: 14rem;
+  padding: 0.8rem;
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 18px 40px rgb(15 48 44 / 24%);
+  display: grid;
+  gap: 0.65rem;
+  z-index: 20;
 }
 
 .auth-identity {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   letter-spacing: 0.02em;
-  opacity: 0.82;
-  white-space: nowrap;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.account-menu-panel button {
+  width: 100%;
 }
 
 .button-link {
@@ -370,6 +407,54 @@ select:focus {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.advanced-options {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card-soft);
+}
+
+.advanced-options summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.advanced-options[open] summary {
+  margin-bottom: 0.75rem;
+}
+
+.location-manager {
+  margin-top: 1rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card-soft);
+}
+
+.location-manager summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.location-add-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+
+.location-add-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.location-manager .status {
+  margin-top: 0.6rem;
+}
+
 .btn,
 button {
   font: inherit;
@@ -519,6 +604,74 @@ button.ok:hover:not(:disabled) {
   gap: 0.55rem;
 }
 
+.location-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.location-section {
+  padding: 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card-soft);
+}
+
+.location-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.7rem;
+}
+
+.location-head h3 {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.location-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.location-empty {
+  margin: 0;
+}
+
+.resolved-panel {
+  grid-column: 1 / -1;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card-soft);
+}
+
+.resolved-panel > summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.resolved-panel[open] > summary {
+  margin-bottom: 0.7rem;
+}
+
 .check-block + .check-block {
   margin-top: 1.15rem;
 }
@@ -610,17 +763,18 @@ button.ok:hover:not(:disabled) {
 
 .warnings {
   margin-top: 0.6rem;
-  padding: 0.6rem 0.75rem;
+  padding: 0.55rem 0.7rem;
   border-radius: 10px;
-  background: #fffaf0;
-  color: var(--warn);
-  font-size: 0.82rem;
-  border: 1px solid #f0dfc0;
+  background: var(--card-soft);
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  border: 1px solid var(--line);
 }
 
 .warnings summary {
   cursor: pointer;
-  font-weight: 800;
+  color: var(--muted);
+  font-weight: 700;
 }
 
 .warnings ul {
@@ -656,6 +810,91 @@ button.ok:hover:not(:disabled) {
   word-break: break-word;
 }
 
+.history-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.history-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.05rem 1.35rem;
+}
+
+.history-summary::-webkit-details-marker,
+.scan-summary::-webkit-details-marker {
+  display: none;
+}
+
+.history-heading {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.history-heading .eyebrow {
+  margin: 0;
+}
+
+.history-title {
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.history-panel[open] > .history-summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.history-list {
+  padding: 0.9rem 1.35rem 1.35rem;
+}
+
+.scan-row {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+  padding: 0 0.85rem;
+}
+
+.scan-row.failed {
+  background: var(--card-soft);
+}
+
+.scan-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+}
+
+.scan-summary-main {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.scan-name {
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-body {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.7rem 0 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
 .app-footer,
 .landing-footer {
   border-top: 1px solid var(--line);
@@ -683,12 +922,21 @@ button.ok:hover:not(:disabled) {
   border-bottom: 1px solid rgb(219 228 223 / 70%);
 }
 
-.landing-nav .brand {
+.landing-nav .brand,
+.brand-dark {
   color: var(--forest);
+}
+
+.brand-dark {
+  margin-bottom: 1.2rem;
 }
 
 .landing-nav .brand-mark {
   box-shadow: 0 0 0 4px rgb(22 69 63 / 8%);
+}
+
+.app-header .brand-mark {
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 10%);
 }
 
 .landing-links {

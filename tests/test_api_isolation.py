@@ -26,6 +26,8 @@ EXPECTED_ROUTES = {
     ("GET", "/scans"),
     ("GET", "/scans/{scan_id}/video"),
     ("GET", "/inventory"),
+    ("GET", "/locations"),
+    ("POST", "/locations"),
     ("GET", "/digest"),
     ("POST", "/inventory/{item_id}/resolve"),
     ("POST", "/inventory/{item_id}/confirm"),
@@ -98,6 +100,8 @@ def test_unauthenticated_protected_routes_rejected() -> None:
     client = TestClient(create_app(), base_url="https://testserver")
     for method, path in (
         ("GET", "/inventory"),
+        ("GET", "/locations"),
+        ("POST", "/locations"),
         ("GET", "/digest"),
         ("GET", "/usage"),
         ("GET", "/scans"),
@@ -112,6 +116,8 @@ def test_unauthenticated_protected_routes_rejected() -> None:
             kwargs["json"] = {"status": "CONSUMED"}
         if method == "POST" and "invites" in path:
             kwargs["json"] = {"email": "x@example.com"}
+        if method == "POST" and path == "/locations":
+            kwargs["json"] = {"name": "Garage"}
         response = client.request(method, path, **kwargs)
         assert response.status_code == 401
         assert response.json()["detail"]["code"] == "not_authenticated"
@@ -186,6 +192,23 @@ def test_household_a_cannot_access_household_b(
     inventory = client_a.get("/inventory")
     assert inventory.status_code == 200
     assert inventory.json() == []
+
+    client_b = make_client(house_b["user_id"])
+    custom = client_b.post("/locations", json={"name": "Garage freezer"})
+    assert custom.status_code == 201
+    assert custom.json()["name"] == "garage_freezer"
+
+    locations_a = client_a.get("/locations")
+    assert locations_a.status_code == 200
+    assert "garage_freezer" not in {row["name"] for row in locations_a.json()}
+
+    not_configured = client_a.post(
+        "/scans",
+        files={"video": ("fridge.mp4", b"fake-video", "video/mp4")},
+        data={"location": "garage_freezer"},
+    )
+    assert not_configured.status_code == 422
+    assert not_configured.json()["detail"]["code"] == "invalid_location"
 
     scans = client_a.get("/scans")
     assert scans.status_code == 200
