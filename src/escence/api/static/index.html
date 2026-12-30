@@ -3,107 +3,158 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0f766e">
+    <meta name="theme-color" content="#16453f">
     <title>Escence</title>
     <link rel="stylesheet" href="/static/styles.css">
   </head>
-  <body>
-    <header class="hero">
+  <body class="app-page">
+    <header class="app-header">
       <div class="wrap">
-        <div class="auth-bar">
-          <a id="sign-in-link" class="button-link" href="/auth/login">Sign in with Google</a>
-          <div id="auth-user" hidden>
-            <span id="auth-identity" class="auth-identity"></span>
-            <button type="button" id="sign-out-button" class="ghost small">Sign out</button>
+        <div class="topbar">
+          <a class="brand" href="/" aria-label="Escence home">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span>escence</span>
+          </a>
+          <div class="auth-bar">
+            <a id="sign-in-link" class="button-link" href="/auth/login">Sign in with Google</a>
+            <div id="auth-user" class="auth-user" hidden>
+              <span id="auth-identity" class="auth-identity"></span>
+              <button type="button" id="sign-out-button" class="ghost small">Sign out</button>
+            </div>
           </div>
         </div>
-        <p class="eyebrow">Escence</p>
-        <h1>Short-video inventory and expiry tracker</h1>
-        <p class="lede">
-          Record a quick pan of a shelf or fridge. Escence tracks what is there,
-          what is running low, and what is likely to expire.
-        </p>
+        <div class="app-tagline">
+          <span class="eyebrow">Short-video inventory</span>
+          <p>See what you have. Use it before it expires.</p>
+        </div>
       </div>
     </header>
 
-    <main class="wrap">
-      <section class="card" id="scan-section">
-        <h2>Scan a video</h2>
-        <form id="scan-form">
-          <label class="file-drop">
-            <span class="file-drop-title">Choose or record a video</span>
-            <span id="file-name" class="file-name">No file selected</span>
-            <input id="video-input" name="video" type="file" accept="video/*" capture="environment" required>
-          </label>
-          <label>
-            Storage location
-            <select id="location-select" name="location" required>
-              <option value="" selected disabled>Select a location</option>
-              <option value="fridge">Fridge</option>
-              <option value="freezer">Freezer</option>
-              <option value="pantry">Pantry</option>
-              <option value="counter">Counter</option>
-            </select>
-          </label>
-          <div class="grid two">
-            <label>
-              Provider
-              <select name="provider" id="provider-select">
-                <option value="">Default from config</option>
-                <option value="gemini">Gemini</option>
-                <option value="glimpse">Glimpse (slower)</option>
-              </select>
-            </label>
-            <label>
-              Tier
-              <select name="tier" id="tier-select">
-                <option value="routine" selected>Routine</option>
-                <option value="thorough">Thorough</option>
-                <option value="reanalyze">Reanalyze</option>
-              </select>
-            </label>
+    <main class="wrap main-content">
+      <section id="signed-out" class="card signin-card" hidden>
+        <div class="signin-copy">
+          <p class="eyebrow">Private beta</p>
+          <h1>A calmer way to keep track of what’s in your kitchen.</h1>
+          <p class="lede">
+            Escence turns short video pans of your fridge, freezer, and pantry
+            into a clear inventory with expiry dates and useful next steps.
+          </p>
+          <a class="btn primary" href="/auth/login">Sign in with Google</a>
+          <p class="small-note">Escence is currently invite-only.</p>
+        </div>
+      </section>
+
+      <div id="app-content" class="dashboard" hidden>
+        <section class="card scan-card" id="scan-section">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">New scan</p>
+              <h2>Scan a shelf or fridge</h2>
+            </div>
           </div>
-          <label>
-            Optional note
-            <input id="note-input" name="note" type="text" placeholder="e.g. finished the spinach">
-          </label>
-          <button type="submit" id="scan-button">Run scan</button>
-        </form>
-        <div id="scan-status" class="status" role="status" aria-live="polite"></div>
-        <div id="scan-result"></div>
-      </section>
+          <form id="scan-form">
+            <label class="file-drop">
+              <span class="upload-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 16V4"></path>
+                  <path d="m7 9 5-5 5 5"></path>
+                  <path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"></path>
+                </svg>
+              </span>
+              <span class="file-drop-title">Choose or record a video</span>
+              <span id="file-name" class="file-name">No file selected</span>
+              <input id="video-input" name="video" type="file" accept="video/*" capture="environment" required>
+            </label>
+            <label>
+              Storage location
+              <select id="location-select" name="location" required>
+                <option value="" selected disabled>Select a location</option>
+                <option value="fridge">Fridge</option>
+                <option value="freezer">Freezer</option>
+                <option value="pantry">Pantry</option>
+                <option value="counter">Counter</option>
+              </select>
+            </label>
+            <div class="grid two">
+              <label>
+                Provider
+                <select name="provider" id="provider-select">
+                  <option value="">Default from config</option>
+                  <option value="gemini">Gemini</option>
+                  <option value="glimpse">Glimpse (slower)</option>
+                </select>
+              </label>
+              <label>
+                Tier
+                <select name="tier" id="tier-select">
+                  <option value="routine" selected>Routine</option>
+                  <option value="thorough">Thorough</option>
+                  <option value="reanalyze">Reanalyze</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              Optional note
+              <input id="note-input" name="note" type="text" placeholder="e.g. finished the spinach">
+            </label>
+            <button type="submit" id="scan-button" class="btn primary full">Run scan</button>
+          </form>
+          <div id="scan-status" class="status" role="status" aria-live="polite"></div>
+          <div id="scan-result"></div>
+        </section>
 
-      <section class="card" id="scans-section">
-        <div class="section-head">
-          <h2>Recent scans</h2>
-          <span id="scans-count" class="muted"></span>
-        </div>
-        <div id="scan-list" class="item-list">
-          <p class="muted">Loading…</p>
-        </div>
-      </section>
+        <section class="card check-card" id="check-section">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Daily check</p>
+              <h2>What needs attention</h2>
+            </div>
+            <button type="button" class="ghost" id="refresh-button">Refresh</button>
+          </div>
+          <div class="check-block">
+            <h3>Unseen items</h3>
+            <div id="unseen-list" class="item-list">
+              <p class="muted">Loading…</p>
+            </div>
+          </div>
+          <div class="check-block">
+            <h3>Expiring soon</h3>
+            <div id="expiring-list" class="item-list"></div>
+          </div>
+        </section>
 
-      <section class="card" id="check-section">
-        <div class="section-head">
-          <h2>Daily check</h2>
-          <button type="button" class="ghost" id="refresh-button">Refresh</button>
-        </div>
-        <h3>Unseen items</h3>
-        <div id="unseen-list" class="item-list">
-          <p class="muted">Loading…</p>
-        </div>
-        <h3>Expiring soon</h3>
-        <div id="expiring-list" class="item-list"></div>
-      </section>
+        <section class="card card-wide" id="scans-section">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">History</p>
+              <h2>Recent scans</h2>
+            </div>
+            <span id="scans-count" class="muted"></span>
+          </div>
+          <div id="scan-list" class="item-list">
+            <p class="muted">Loading…</p>
+          </div>
+        </section>
 
-      <section class="card" id="inventory-section">
-        <div class="section-head">
-          <h2>Inventory</h2>
-          <span id="inventory-count" class="muted"></span>
-        </div>
-        <div id="inventory-list" class="item-list"></div>
-      </section>
+        <section class="card card-wide" id="inventory-section">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Inventory</p>
+              <h2>Everything we’re tracking</h2>
+            </div>
+            <span id="inventory-count" class="muted"></span>
+          </div>
+          <div id="inventory-list" class="item-list"></div>
+        </section>
+      </div>
     </main>
+
+    <footer class="app-footer">
+      <div class="wrap">
+        <span>Escence</span>
+        <span class="muted">Short-video inventory and expiry tracking.</span>
+      </div>
+    </footer>
 
     <script src="/static/app.js"></script>
   </body>

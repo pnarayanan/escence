@@ -2,6 +2,8 @@ const signInLink = document.getElementById("sign-in-link");
 const authUser = document.getElementById("auth-user");
 const authIdentity = document.getElementById("auth-identity");
 const signOutButton = document.getElementById("sign-out-button");
+const signedOut = document.getElementById("signed-out");
+const appContent = document.getElementById("app-content");
 const scanForm = document.getElementById("scan-form");
 const videoInput = document.getElementById("video-input");
 const fileName = document.getElementById("file-name");
@@ -82,6 +84,8 @@ async function refreshAuth() {
     authIdentity.textContent = `${me.role || "member"} · ${me.household_id.slice(0, 8)}`;
     authUser.hidden = false;
     signInLink.hidden = true;
+    signedOut.hidden = true;
+    appContent.hidden = false;
     return true;
   } catch (error) {
     if (error.status !== 401) {
@@ -90,6 +94,8 @@ async function refreshAuth() {
     }
     authUser.hidden = true;
     signInLink.hidden = false;
+    signedOut.hidden = false;
+    appContent.hidden = true;
     return false;
   }
 }
