@@ -19,11 +19,33 @@ from escence.schemas import (
 
 
 def connect(dsn: str | None = None) -> psycopg.Connection:
-    """Open a Postgres connection using DATABASE_URL (app role by default)."""
+    """Open a Postgres connection for the app role.
+
+    Prefers DATABASE_URL. If unset, builds a connection from libpq-style PG*
+    variables plus ESCENCE_APP_DB_PASSWORD (used by Render Blueprint wiring).
+    """
     database_url = dsn or os.environ.get("DATABASE_URL")
-    if not database_url:
-        raise RuntimeError("DATABASE_URL is not set")
-    return psycopg.connect(database_url, row_factory=dict_row, autocommit=True)
+    if database_url:
+        return psycopg.connect(database_url, row_factory=dict_row, autocommit=True)
+
+    host = os.environ.get("PGHOST")
+    database = os.environ.get("PGDATABASE")
+    user = os.environ.get("PGUSER")
+    password = os.environ.get("PGPASSWORD") or os.environ.get("ESCENCE_APP_DB_PASSWORD")
+    if not host or not database or not user or not password:
+        raise RuntimeError(
+            "DATABASE_URL is not set (or provide PGHOST/PGDATABASE/PGUSER and "
+            "PGPASSWORD/ESCENCE_APP_DB_PASSWORD)"
+        )
+    return psycopg.connect(
+        host=host,
+        port=int(os.environ.get("PGPORT", "5432")),
+        dbname=database,
+        user=user,
+        password=password,
+        row_factory=dict_row,
+        autocommit=True,
+    )
 
 
 def connect_admin(dsn: str | None = None) -> psycopg.Connection:

@@ -5,10 +5,48 @@ import os
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
 
 from escence.config import load_dotenv
 
 _MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+
+
+def ensure_app_role(
+    conn: psycopg.Connection,
+    *,
+    role_name: str = "escence_app",
+    password: str | None = None,
+) -> bool:
+    """Create/update the restricted app role when a password is configured."""
+    app_password = password or os.environ.get("ESCENCE_APP_DB_PASSWORD")
+    if not app_password:
+        return False
+    exists = conn.execute(
+        "SELECT 1 FROM pg_roles WHERE rolname = %s",
+        (role_name,),
+    ).fetchone()
+    if exists is None:
+        conn.execute(
+            sql.SQL(
+                "CREATE ROLE {} LOGIN PASSWORD {} "
+                "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+            ).format(sql.Identifier(role_name), sql.Literal(app_password))
+        )
+    else:
+        conn.execute(
+            sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
+                sql.Identifier(role_name),
+                sql.Literal(app_password),
+            )
+        )
+    conn.execute(
+        sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+            sql.Identifier(conn.info.dbname),
+            sql.Identifier(role_name),
+        )
+    )
+    return True
 
 
 def run_migrations(dsn: str | None = None) -> list[str]:
@@ -20,6 +58,7 @@ def run_migrations(dsn: str | None = None) -> list[str]:
 
     applied_now: list[str] = []
     with psycopg.connect(database_url, autocommit=True) as conn:
+        ensure_app_role(conn)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -36,9 +75,9 @@ def run_migrations(dsn: str | None = None) -> list[str]:
             version = path.name
             if version in applied:
                 continue
-            sql = path.read_text(encoding="utf-8")
+            sql_text = path.read_text(encoding="utf-8")
             with conn.transaction():
-                conn.execute(sql)
+                conn.execute(sql_text)
                 conn.execute(
                     "INSERT INTO schema_migrations (version) VALUES (%s)",
                     (version,),

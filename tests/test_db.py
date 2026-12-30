@@ -2,13 +2,15 @@
 
 import os
 from datetime import UTC, date, datetime
+from urllib.parse import urlparse
 from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg import sql
 
 from escence import db
-from escence.migrate import run_migrations
+from escence.migrate import ensure_app_role, run_migrations
 from escence.schemas import (
     InventoryItem,
     ItemStatus,
@@ -173,6 +175,57 @@ def test_usage_log_and_scan_foreign_key(
         )
         assert entry.id is not None
         assert db.list_usage_logs(app_conn, household_id, scan_id=scan_id) == [entry]
+
+
+def test_ensure_app_role_creates_and_updates_restricted_role(
+    admin_conn: psycopg.Connection,
+) -> None:
+    role_name = f"escence_role_test_{uuid4().hex[:8]}"
+    try:
+        assert ensure_app_role(admin_conn, role_name=role_name, password="first-pass")
+        row = admin_conn.execute(
+            """
+            SELECT rolcanlogin, rolsuper, rolcreaterole, rolbypassrls
+            FROM pg_roles
+            WHERE rolname = %s
+            """,
+            (role_name,),
+        ).fetchone()
+        assert row["rolcanlogin"] is True
+        assert row["rolsuper"] is False
+        assert row["rolcreaterole"] is False
+        assert row["rolbypassrls"] is False
+
+        assert ensure_app_role(admin_conn, role_name=role_name, password="second-pass")
+    finally:
+        admin_conn.execute(
+            sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(
+                sql.Identifier(admin_conn.info.dbname),
+                sql.Identifier(role_name),
+            )
+        )
+        admin_conn.execute(
+            sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role_name))
+        )
+
+
+def test_db_connect_falls_back_to_pg_env_vars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parsed = urlparse(os.environ["DATABASE_URL"])
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("PGPASSWORD", raising=False)
+    monkeypatch.setenv("PGHOST", parsed.hostname or "localhost")
+    monkeypatch.setenv("PGPORT", str(parsed.port or 5432))
+    monkeypatch.setenv("PGDATABASE", parsed.path.lstrip("/"))
+    monkeypatch.setenv("PGUSER", parsed.username or "escence_app")
+    monkeypatch.setenv("ESCENCE_APP_DB_PASSWORD", parsed.password or "")
+
+    conn = db.connect()
+    try:
+        assert conn.execute("SELECT 1 AS ok").fetchone()["ok"] == 1
+    finally:
+        conn.close()
 
 
 def test_household_rls_isolation(
