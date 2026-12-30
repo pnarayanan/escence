@@ -29,7 +29,7 @@ Out of scope for v1 (schema fields remain compatible):
 - **API (Phase 2):** FastAPI.
 - **Media:** `ffmpeg` (used only for frame extraction when a model lacks native video input).
 - **Tests and lint:** `pytest` and `ruff`.
-- **Deployment target:** local filesystem and Postgres (Docker Compose) first; hosted deployment and telemetry remain future work.
+- **Deployment target:** local Postgres via Docker Compose; containerized FastAPI deployment with managed Postgres and private-network DB access; hosted telemetry/background worker pipeline remain future work.
 
 ## Design Rules
 
@@ -53,4 +53,4 @@ Out of scope for v1 (schema fields remain compatible):
 - **Auth (`src/escence/auth.py`, `src/escence/admin.py`):** Validates OIDC claims, stores hashed sessions, claims single-use invites, and creates household memberships.
 - **Presets (`src/escence/presets.py`):** Shelf-life windows and storage tips for common vegetables, used when no label date is visible.
 - **Provider adapters (`src/escence/adapters/`):** Thin wrappers per model provider (Gemini first, then Elorian Glimpse) returning normalized `ScanResult`, raw JSON, and `UsageLog`.
-- **Transition logic and orchestration (planned):** Deterministic Python rules (`PRESENT` / `UNSEEN` / `CONSUMED` / `WASTED`), offline replay from `raw_response.json`, CLI runner, and FastAPI layer.
+- **Transition logic and orchestration:** Deterministic Python rules (`PRESENT` / `UNSEEN` / `CONSUMED` / `WASTED`) in `diff_engine.py`; replay helpers and fixtures; shared service layer (`service.py`); CLI, FastAPI, and static web UI.

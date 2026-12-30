@@ -201,12 +201,17 @@ def create_app() -> FastAPI:
         return await call_next(request)
 
     @app.get("/", include_in_schema=False)
-    def index() -> FileResponse:
+    def index(request: Request) -> FileResponse:
+        host = request.headers.get("host", "").split(":")[0].lower()
+        if host in {"escence.app", "www.escence.app"}:
+            return FileResponse(_STATIC_DIR / "landing.html")
         return FileResponse(_STATIC_DIR / "index.html")
 
     @app.get("/auth/needs-invite", include_in_schema=False)
     def needs_invite() -> FileResponse:
         return FileResponse(_STATIC_DIR / "needs_invite.html")
+
+
 
     @app.get("/health")
     def health() -> dict[str, str]:

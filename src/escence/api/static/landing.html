@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#16453f">
+    <title>Escence — Short-video inventory and expiry tracker</title>
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body class="landing-page">
+    <header class="landing-nav">
+      <div class="wrap topbar">
+        <a class="brand" href="/" aria-label="Escence home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>escence</span>
+        </a>
+        <nav class="landing-links" aria-label="Main navigation">
+          <a href="#how-it-works">How it works</a>
+          <a href="#principles">Design</a>
+          <a class="btn primary small" href="https://app.escence.app/">Open the app</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="landing-hero wrap">
+        <div class="hero-copy">
+          <p class="eyebrow">Private beta · invite only</p>
+          <h1>A short-video inventory that knows what expires.</h1>
+          <p class="lede">
+            Point your phone at a fridge, freezer, or pantry shelf. Escence turns
+            a quick video pan into a readable inventory with expiry dates,
+            storage tips, and a simple daily check.
+          </p>
+          <div class="hero-actions">
+            <a class="btn primary" href="https://app.escence.app/">Open Escence</a>
+            <a class="btn secondary" href="#how-it-works">See how it works</a>
+          </div>
+          <p class="small-note">
+            Built as a practical, inspectable tool—not a black box.
+          </p>
+        </div>
+        <div class="hero-panel" aria-hidden="true">
+          <div class="mock-card">
+            <div class="mock-label">This week</div>
+            <div class="mock-row">
+              <span class="mock-dot teal"></span>
+              <div>
+                <strong>Spinach</strong>
+                <small>Use within 2 days</small>
+              </div>
+              <span class="mock-pill">Soon</span>
+            </div>
+            <div class="mock-row">
+              <span class="mock-dot amber"></span>
+              <div>
+                <strong>Bananas</strong>
+                <small>Counter · ripe</small>
+              </div>
+              <span class="mock-pill">Check</span>
+            </div>
+            <div class="mock-row">
+              <span class="mock-dot slate"></span>
+              <div>
+                <strong>Eggs</strong>
+                <small>Fridge · 1 dozen</small>
+              </div>
+              <span class="mock-pill">OK</span>
+            </div>
+          </div>
+          <div class="hero-note">
+            <span class="note-dot"></span>
+            “Seen in fridge” · missed 1 scan
+          </div>
+        </div>
+      </section>
+
+      <section class="landing-section wrap" id="how-it-works">
+        <div class="section-intro">
+          <p class="eyebrow">How it works</p>
+          <h2>Three quiet steps.</h2>
+          <p class="lede">
+            No barcode scanning session or receipt filing. Just record what is
+            in front of you and let Escence keep the ledger.
+          </p>
+        </div>
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-number">01</span>
+            <h3>Record a short pan</h3>
+            <p>
+              Use your phone to record a few seconds of a fridge shelf, freezer
+              drawer, pantry, or counter. Narration is optional.
+            </p>
+          </article>
+          <article class="step-card">
+            <span class="step-number">02</span>
+            <h3>Models observe, rules decide</h3>
+            <p>
+              A video model reports what it sees. Escence applies explicit rules
+              for presence, misses, label dates, and storage locations.
+            </p>
+          </article>
+          <article class="step-card">
+            <span class="step-number">03</span>
+            <h3>Do the daily check</h3>
+            <p>
+              Review unseen or soon-to-expire items, confirm what is still
+              there, and mark what was consumed or wasted.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="landing-section wrap" id="principles">
+        <div class="section-intro">
+          <p class="eyebrow">Design notes</p>
+          <h2>Simple on purpose.</h2>
+        </div>
+        <div class="principles-grid">
+          <article class="principle">
+            <h3>State is passed, not inferred</h3>
+            <p>
+              Every scan gets a compact list of existing items, so the model
+              never has to “remember” your kitchen between videos.
+            </p>
+          </article>
+          <article class="principle">
+            <h3>Grounded expiry dates</h3>
+            <p>
+              A visible use-by or sell-by date wins. Otherwise Escence falls back
+              to a shelf-life preset for that kind of item.
+            </p>
+          </article>
+          <article class="principle">
+            <h3>Private by default</h3>
+            <p>
+              Each household has isolated data, invite-only onboarding, and
+              time-limited sessions. Nothing is trained on your scans.
+            </p>
+          </article>
+          <article class="principle">
+            <h3>Built to be inspected</h3>
+            <p>
+              Raw model responses are preserved for replay, and deterministic
+              rules make every state change easy to understand.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="landing-cta wrap">
+        <div>
+          <p class="eyebrow">Have an invite?</p>
+          <h2>Open your kitchen’s inventory.</h2>
+        </div>
+        <a class="btn primary" href="https://app.escence.app/">Open Escence</a>
+      </section>
+    </main>
+
+    <footer class="landing-footer">
+      <div class="wrap">
+        <span>Escence</span>
+        <span class="muted">Short-video inventory and expiry tracking.</span>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -14,7 +14,7 @@ Point a short video pan at a fridge, shelf, cabinet, or kitchen counter. Escence
 
 ## Current status
 
-Early local prototype. The tested local path currently includes:
+Early prototype. The tested path currently includes:
 
 - Gemini and Elorian Glimpse video adapters
 - Pydantic contracts, Postgres storage with household-scoped row-level security
@@ -28,13 +28,15 @@ Early local prototype. The tested local path currently includes:
 - Offline replay fixtures and an evaluation CLI
 - Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
 - Offline tests, Ruff checks, and GitHub Actions CI
+- Docker image and Render Blueprint for deployment (background scanning disabled pending the worker/R2 pipeline)
 
 Still in progress:
 
-- Recording multi-provider comparison results on a small set of clips
-- Hosted deployment and multi-user hardening (Phase 3)
+- Background worker/job queue, Cloudflare R2 uploads, and enabling hosted scanning
+- Recording broader multi-provider comparison results on a small set of clips
+- Hosted telemetry, retention, spend caps, and restore drills (Phase 3)
 
-State transitions are applied after each scan and persisted locally; replay runs the same diff path from saved raw responses without a provider call.
+State transitions are applied after each scan and persisted in Postgres; replay runs the same diff path from saved raw responses without a provider call.
 
 ```mermaid
 flowchart LR
@@ -161,7 +163,9 @@ uv run python -m escence.api
 The web UI supports phone video capture/upload, a required storage-location
 picker, recent scans with uploaded-video preview, inventory viewing, a daily
 `UNSEEN` / expiring-soon check, and per-item `Still here`, `Consumed`, and
-`Wasted` actions.
+`Wasted` actions. Signed-out visitors see a sign-in prompt; the apex host
+(`escence.app`) serves the public landing page while `app.escence.app` serves
+the application.
 
 Auth endpoints:
 
@@ -208,14 +212,17 @@ ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 | `src/escence/adapters/glimpse.py` | Elorian Glimpse video adapter |
 | `src/escence/adapters/registry.py` | Provider registry and tier/fallback resolution |
 | `src/escence/service.py` | Shared scan, inventory, resolution, digest, and usage service layer |
-| `src/escence/api/` | FastAPI application, auth/session routes, request/response models, and static web UI |
+| `src/escence/api/` | FastAPI application, auth/session routes, request/response models, and static web UI/landing page |
+| `Dockerfile` | Production container image (non-root, `$PORT`-aware) |
+| `.dockerignore` | Keeps local artifacts/secrets out of the image |
+| `compose.yaml` | Local Postgres container |
+| `render.yaml` | Render Blueprint for web service + Postgres + migrations |
 | `src/escence/diff_engine.py` | Deterministic inventory state transition rules |
 | `src/escence/replay.py` | Offline parsing of saved provider responses |
 | `src/escence/eval_cli.py` | Fixture replay and evaluation CLI |
 | `src/escence/benchmark/` | Repeatable live provider benchmark framework |
 | `samples/` | Anonymized scan fixtures for offline replay |
 | `config.yaml` | Tier routing, fallback providers, and local storage paths |
-| `compose.yaml` | Local Postgres container |
 | `docker/postgres/init.sql` | Local DB roles and test database bootstrap |
 | `.env.example` | Environment variable template (copy to `.env`) |
 | `.github/workflows/ci.yml` | GitHub Actions lint and test workflow |

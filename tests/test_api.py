@@ -206,6 +206,19 @@ def test_web_ui_is_served() -> None:
     assert styles.status_code == 200
 
 
+def test_landing_page_served_on_apex_host() -> None:
+    apex = TestClient(create_app(), base_url="https://escence.app")
+    landing = apex.get("/")
+    assert landing.status_code == 200
+    assert "A short-video inventory that knows what expires." in landing.text
+    assert "https://app.escence.app/" in landing.text
+
+    app_client = TestClient(create_app(), base_url="https://app.escence.app")
+    app_page = app_client.get("/")
+    assert app_page.status_code == 200
+    assert 'id="location-select"' in app_page.text
+
+
 def test_scans_list_and_video_endpoint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
