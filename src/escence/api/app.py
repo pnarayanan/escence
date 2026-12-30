@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from escence import __version__, auth, db, service
+from escence import __version__, auth, db, service, storage
 from escence.adapters.registry import resolve_tier_config
 from escence.api.models import (
     CurrentContextResponse,
@@ -23,8 +23,10 @@ from escence.api.models import (
     LocationCreateRequest,
     LocationResponse,
     ResolveRequest,
+    ScanDetailResponse,
     ScanResponse,
     ScanSummary,
+    ScanUploadResponse,
 )
 from escence.config import load_config, load_dotenv
 from escence.context import RequestContext
@@ -108,6 +110,40 @@ def _scan_summary(scan: ScanRecord) -> ScanSummary:
         created_at=scan.created_at,
         updated_at=scan.updated_at,
     )
+
+
+def _scan_detail(
+    scan: ScanRecord,
+    object_storage: storage.ObjectStorage | None = None,
+) -> ScanDetailResponse:
+    detail = ScanDetailResponse(**_scan_summary(scan).model_dump())
+    if scan.status is not ScanStatus.COMPLETED or object_storage is None:
+        return detail
+    try:
+        artifact = service.load_scan_artifact(scan, object_storage)
+    except storage.StorageError:
+        logger.exception("Could not load scan artifact for %s", scan.scan_id)
+        return detail
+    if artifact is None:
+        return detail
+    return detail.model_copy(
+        update={
+            "observations": artifact.result.observations,
+            "warnings": list(scan.warnings or artifact.result.warnings),
+        }
+    )
+
+
+def _storage_for(cfg) -> storage.ObjectStorage:
+    try:
+        return storage.get_storage(cfg)
+    except storage.StorageError as exc:
+        logger.warning("Scan storage unavailable: %s", exc)
+        raise _api_error(
+            503,
+            "storage_unavailable",
+            "Scan storage is not configured",
+        ) from None
 
 
 async def _save_upload(
@@ -315,21 +351,25 @@ def create_app() -> FastAPI:
     def auth_me(
         context: Annotated[RequestContext, Depends(get_current_context)],
     ) -> CurrentContextResponse:
+        cfg = load_config()
         return CurrentContextResponse(
             user_id=context.user_id,
             household_id=context.household_id,
             role=context.role,
+            scan_mode="queue" if cfg.storage.backend == "r2" else "sync",
         )
 
-    @app.post("/scans", response_model=ScanResponse)
+    @app.post("/scans", response_model=ScanResponse | ScanUploadResponse)
     async def create_scan(
         context: Annotated[RequestContext, Depends(get_current_context)],
-        video: Annotated[UploadFile, File()],
         location: Annotated[str, Form()],
+        video: Annotated[UploadFile | None, File()] = None,
         tier: Annotated[str, Form()] = ScanTier.ROUTINE.value,
         provider: Annotated[str | None, Form()] = None,
         note: Annotated[str | None, Form()] = None,
-    ) -> ScanResponse:
+        video_name: Annotated[str | None, Form()] = None,
+        content_type: Annotated[str | None, Form()] = None,
+    ) -> ScanResponse | ScanUploadResponse:
         try:
             scan_tier = ScanTier(tier)
         except ValueError:
@@ -368,6 +408,69 @@ def create_app() -> FastAPI:
                 "That provider is not allowed",
             )
 
+        if cfg.storage.backend == "r2":
+            if not video_name:
+                raise _api_error(
+                    422,
+                    "video_metadata_required",
+                    "video_name is required for queued scans",
+                )
+            suffix = Path(video_name).suffix.lower()
+            if suffix not in _ALLOWED_VIDEO_SUFFIXES:
+                raise _api_error(
+                    415,
+                    "unsupported_video_type",
+                    f"Unsupported video type '{suffix or 'unknown'}'",
+                )
+            if content_type and not content_type.lower().startswith("video/"):
+                raise _api_error(415, "unsupported_video_type", "Expected a video upload")
+            resolved_content_type = storage.guess_video_content_type(video_name, content_type)
+            object_storage = _storage_for(cfg)
+            try:
+                record, upload = await run_in_threadpool(
+                    service.create_queued_scan,
+                    household_id=context.household_id,
+                    location=scan_location,
+                    video_name=video_name,
+                    content_type=resolved_content_type,
+                    tier=scan_tier,
+                    provider=provider_override,
+                    note=note,
+                    storage=object_storage,
+                    upload_url_ttl_seconds=cfg.storage.upload_url_ttl_seconds,
+                    daily_scan_limit=cfg.api.daily_scan_limit,
+                )
+            except service.ActiveScanError:
+                raise _api_error(
+                    409,
+                    "scan_in_progress",
+                    "A scan is already in progress",
+                ) from None
+            except service.ScanQuotaExceededError:
+                raise _api_error(
+                    429,
+                    "daily_scan_limit_reached",
+                    "Daily scan limit reached",
+                ) from None
+            except storage.StorageError:
+                logger.exception("Could not create queued scan upload")
+                raise _api_error(
+                    503,
+                    "storage_unavailable",
+                    "Scan storage is unavailable",
+                ) from None
+            return ScanUploadResponse(
+                scan_id=record.scan_id,
+                status=record.status,
+                location=record.location,
+                upload_url=upload.url,
+                upload_method=upload.method,
+                upload_headers=upload.headers,
+                expires_in_seconds=upload.expires_in_seconds,
+            )
+
+        if video is None:
+            raise _api_error(422, "video_required", "A video upload is required")
         upload_path = await _save_upload(
             video,
             cfg.storage.uploads_dir,
@@ -418,14 +521,80 @@ def create_app() -> FastAPI:
         scans = service.list_scans(limit=limit, household_id=context.household_id)
         return [_scan_summary(scan) for scan in scans]
 
-    @app.get("/scans/{scan_id}/video", include_in_schema=False)
-    def get_scan_video(
+    @app.get("/scans/{scan_id}", response_model=ScanDetailResponse)
+    def get_scan_detail(
         scan_id: str,
         context: Annotated[RequestContext, Depends(get_current_context)],
-    ) -> FileResponse:
+    ) -> ScanDetailResponse:
         scan = service.get_scan(scan_id, household_id=context.household_id)
         if scan is None:
             raise _api_error(404, "scan_not_found", f"Scan '{scan_id}' not found")
+        cfg = load_config()
+        object_storage = None
+        if cfg.storage.backend == "r2":
+            try:
+                object_storage = storage.get_storage(cfg)
+            except storage.StorageError:
+                logger.warning("Scan storage unavailable while reading scan status")
+        return _scan_detail(scan, object_storage)
+
+    @app.post("/scans/{scan_id}/complete", response_model=ScanDetailResponse, status_code=202)
+    def complete_scan(
+        scan_id: str,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> ScanDetailResponse:
+        cfg = load_config()
+        if cfg.storage.backend != "r2":
+            raise _api_error(409, "queue_not_enabled", "Queued scans are not enabled")
+        object_storage = _storage_for(cfg)
+        try:
+            scan = service.complete_queued_scan(
+                scan_id,
+                household_id=context.household_id,
+                max_upload_bytes=cfg.api.max_upload_bytes,
+                storage=object_storage,
+            )
+        except service.ScanUploadNotFoundError:
+            raise _api_error(404, "upload_not_found", "Uploaded video not found") from None
+        except service.InvalidUploadError as exc:
+            raise _api_error(422, "invalid_upload", str(exc)) from None
+        except storage.StorageError:
+            logger.exception("Could not verify uploaded scan video")
+            raise _api_error(
+                503,
+                "storage_unavailable",
+                "Scan storage is unavailable",
+            ) from None
+        if scan is None:
+            raise _api_error(404, "scan_not_found", f"Scan '{scan_id}' not found")
+        if scan.status is ScanStatus.FAILED:
+            raise _api_error(409, "scan_failed", "Scan failed. Please try again.")
+        return _scan_detail(scan, object_storage)
+
+    @app.get("/scans/{scan_id}/video", include_in_schema=False, response_model=None)
+    def get_scan_video(
+        scan_id: str,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> FileResponse | RedirectResponse:
+        scan = service.get_scan(scan_id, household_id=context.household_id)
+        if scan is None:
+            raise _api_error(404, "scan_not_found", f"Scan '{scan_id}' not found")
+        cfg = load_config()
+        if cfg.storage.backend == "r2":
+            object_storage = _storage_for(cfg)
+            try:
+                url = object_storage.presign_get(
+                    scan.video_path,
+                    expires_in=cfg.storage.download_url_ttl_seconds,
+                )
+            except storage.StorageError:
+                logger.exception("Could not create video download URL")
+                raise _api_error(
+                    503,
+                    "storage_unavailable",
+                    "Scan storage is unavailable",
+                ) from None
+            return RedirectResponse(url, status_code=302)
         video_path = Path(scan.video_path)
         if not video_path.is_file():
             raise _api_error(404, "video_not_found", "Uploaded video file not found")

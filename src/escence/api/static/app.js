@@ -27,6 +27,7 @@ const refreshButton = document.getElementById("refresh-button");
 
 let actionBusy = false;
 let locations = [];
+let scanMode = "sync";
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -97,6 +98,7 @@ async function api(path, options = {}) {
 async function refreshAuth() {
   try {
     const me = await api("/auth/me");
+    scanMode = me.scan_mode || "sync";
     authIdentity.textContent = `${me.role || "member"} · ${me.household_id.slice(0, 8)}`;
     authUser.hidden = false;
     signInLink.hidden = true;
@@ -460,6 +462,38 @@ videoInput.addEventListener("change", () => {
   fileName.textContent = videoInput.files[0]?.name || "No file selected";
 });
 
+async function uploadQueuedScan(file, formData, setProgress) {
+  formData.append("video_name", file.name);
+  formData.append("content_type", file.type || "");
+  const queued = await api("/scans", { method: "POST", body: formData });
+  setProgress("Uploading video");
+  const uploadResponse = await fetch(queued.upload_url, {
+    method: queued.upload_method || "PUT",
+    headers: queued.upload_headers || {},
+    body: file,
+  });
+  if (!uploadResponse.ok) {
+    throw new Error(`Upload failed (${uploadResponse.status})`);
+  }
+  setProgress("Queued for scanning");
+  await api(`/scans/${encodeURIComponent(queued.scan_id)}/complete`, {
+    method: "POST",
+  });
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const scan = await api(`/scans/${encodeURIComponent(queued.scan_id)}`);
+    if (scan.status === "COMPLETED") {
+      return scan;
+    }
+    if (scan.status === "FAILED") {
+      throw new Error("Scan failed. Please try again.");
+    }
+    setProgress("Scanning");
+    await new Promise((resolve) => window.setTimeout(resolve, 2000));
+  }
+  throw new Error("Scan timed out. Please try again.");
+}
+
 scanForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const file = videoInput.files[0];
@@ -473,7 +507,9 @@ scanForm.addEventListener("submit", async (event) => {
     return;
   }
   const formData = new FormData();
-  formData.append("video", file);
+  if (scanMode !== "queue") {
+    formData.append("video", file);
+  }
   formData.append("location", locationSelect.value);
   formData.append("tier", tierSelect.value);
   if (providerSelect.value) {
@@ -484,20 +520,31 @@ scanForm.addEventListener("submit", async (event) => {
   }
 
   const started = Date.now();
+  let progressLabel = scanMode === "queue" ? "Requesting upload" : "Scanning";
+  const setProgress = (label) => {
+    progressLabel = label;
+  };
   scanButton.disabled = true;
-  scanButton.textContent = "Scanning…";
+  scanButton.textContent = scanMode === "queue" ? "Uploading…" : "Scanning…";
   scanStatus.className = "status visible";
-  scanStatus.textContent = "Uploading and scanning...";
+  scanStatus.textContent = scanMode === "queue" ? "Preparing upload..." : "Uploading and scanning...";
   scanResult.innerHTML = "";
   const timer = window.setInterval(() => {
     const seconds = Math.round((Date.now() - started) / 1000);
-    scanStatus.textContent = `Scanning... ${seconds}s elapsed. Glimpse can take 1–2 minutes.`;
+    scanStatus.textContent = `${progressLabel}... ${seconds}s elapsed.`;
   }, 1000);
 
   try {
-    const data = await api("/scans", { method: "POST", body: formData });
-    const latency = (data.latency_ms / 1000).toFixed(1);
-    scanStatus.textContent = `Scan complete in ${latency}s — ${data.observations.length} observation(s).`;
+    let data;
+    if (scanMode === "queue") {
+      data = await uploadQueuedScan(file, formData, setProgress);
+      const observations = data.observations || [];
+      scanStatus.textContent = `Scan complete — ${observations.length} observation(s).`;
+    } else {
+      data = await api("/scans", { method: "POST", body: formData });
+      const latency = (data.latency_ms / 1000).toFixed(1);
+      scanStatus.textContent = `Scan complete in ${latency}s — ${data.observations.length} observation(s).`;
+    }
     scanStatus.className = "status success visible";
     renderScanResult(data);
     scanForm.reset();

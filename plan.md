@@ -17,7 +17,9 @@
 ## Phase 3: Hosted Service and CI
 
 - [x] Move persistence to Postgres with household RLS, add Dockerfile + Render Blueprint, and deploy with scanning disabled pending the worker/R2 pipeline.
-- [ ] Add background worker/job queue, Cloudflare R2 for uploads/raw responses, hosted telemetry, retention, spend caps, and restore drill; then enable hosted scanning.
+- [x] Add background worker/job queue with leases, retries, quiet shutdown, and idempotent artifact reuse; direct-to-R2 private uploads/artifacts; one-active-scan and daily scan quotas; provider polling/request timeouts.
+- [ ] Configure production R2 bucket/CORS/secrets, add the worker service in Render, and enable hosted scanning after verification.
+- [ ] Add hosted telemetry, retention/deletion, global spend cap, restore drill, and privacy page (M6).
 - [x] Add GitHub Actions CI (`ruff` and `pytest`).
 - [ ] Record broader provider benchmark results in `README.md`.
 

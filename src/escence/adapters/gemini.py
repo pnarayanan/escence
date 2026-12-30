@@ -33,21 +33,37 @@ class GeminiAdapter:
 
     provider = "gemini"
 
-    def __init__(self, client: Any | None = None, *, poll_seconds: float = 2.0) -> None:
+    def __init__(
+        self,
+        client: Any | None = None,
+        *,
+        poll_seconds: float = 2.0,
+        poll_timeout_seconds: float = 120.0,
+        request_timeout_seconds: float = 180.0,
+    ) -> None:
         self._client = client
         self._poll_seconds = poll_seconds
+        self._poll_timeout_seconds = poll_timeout_seconds
+        self._request_timeout_seconds = request_timeout_seconds
 
     def _get_client(self) -> Any:
         if self._client is not None:
             return self._client
         if not os.environ.get("GEMINI_API_KEY"):
             raise RuntimeError("GEMINI_API_KEY is not set. Add it to .env or your environment.")
-        return genai.Client()
+        return genai.Client(
+            http_options=types.HttpOptions(
+                timeout=int(self._request_timeout_seconds * 1000)
+            )
+        )
 
     def _wait_until_active(self, client: Any, uploaded: Any) -> Any:
         current = uploaded
+        deadline = time.monotonic() + self._poll_timeout_seconds
         while getattr(getattr(current, "state", None), "name", None) == "PROCESSING":
-            time.sleep(self._poll_seconds)
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for Gemini file {current.name}")
+            time.sleep(max(0.0, min(self._poll_seconds, deadline - time.monotonic())))
             current = client.files.get(name=current.name)
         state_name = getattr(getattr(current, "state", None), "name", "ACTIVE")
         if state_name != "ACTIVE":

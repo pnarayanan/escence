@@ -49,6 +49,24 @@ class ScanSummary(BaseModel):
     updated_at: datetime
 
 
+class ScanDetailResponse(ScanSummary):
+    """Single scan status plus observations when the worker has finished."""
+
+    observations: list[ObservedItem] = Field(default_factory=list)
+
+
+class ScanUploadResponse(BaseModel):
+    """Queued scan plus short-lived direct upload target."""
+
+    scan_id: str
+    status: ScanStatus
+    location: StorageLocation | None = None
+    upload_url: str
+    upload_method: str = "PUT"
+    upload_headers: dict[str, str] = Field(default_factory=dict)
+    expires_in_seconds: int = Field(ge=1)
+
+
 class ResolveRequest(BaseModel):
     """Explicit user resolution for an inventory item."""
 
@@ -76,6 +94,7 @@ class CurrentContextResponse(BaseModel):
     user_id: str
     household_id: str
     role: str | None = None
+    scan_mode: str = "sync"
 
 
 class LocationCreateRequest(BaseModel):

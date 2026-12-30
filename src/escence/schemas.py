@@ -3,6 +3,7 @@
 import re
 from datetime import UTC, date, datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -190,6 +191,8 @@ class ScanRecord(_EscenceModel):
     raw_response_path: str | None = None
     tier: ScanTier = ScanTier.ROUTINE
     location: StorageLocation | None = None
+    provider: str | None = None
+    note: str | None = None
     status: ScanStatus = ScanStatus.PROCESSING
     transcript: str | None = None
     warnings: list[str] = Field(default_factory=list)
@@ -224,3 +227,11 @@ class UsageLog(_EscenceModel):
     estimated_cost_usd: float | None = Field(default=None, ge=0)
     warnings: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
+
+
+class ScanArtifact(_EscenceModel):
+    """Worker output persisted to private object storage for idempotent retries."""
+
+    result: ScanResult
+    usage: UsageLog
+    raw_response: dict[str, Any] = Field(default_factory=dict)

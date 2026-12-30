@@ -24,6 +24,8 @@ EXPECTED_ROUTES = {
     ("GET", "/auth/me"),
     ("POST", "/scans"),
     ("GET", "/scans"),
+    ("GET", "/scans/{scan_id}"),
+    ("POST", "/scans/{scan_id}/complete"),
     ("GET", "/scans/{scan_id}/video"),
     ("GET", "/inventory"),
     ("GET", "/locations"),
@@ -105,6 +107,8 @@ def test_unauthenticated_protected_routes_rejected() -> None:
         ("GET", "/digest"),
         ("GET", "/usage"),
         ("GET", "/scans"),
+        ("GET", "/scans/nope"),
+        ("POST", "/scans/nope/complete"),
         ("GET", "/auth/me"),
         ("GET", "/scans/nope/video"),
         ("POST", "/inventory/nope/resolve"),
@@ -214,6 +218,7 @@ def test_household_a_cannot_access_household_b(
     assert scans.status_code == 200
     assert [scan["scan_id"] for scan in scans.json()] == []
 
+    assert client_a.get(f"/scans/{scan_b}").status_code == 404
     assert client_a.get(f"/scans/{scan_b}/video").status_code == 404
     assert client_a.get("/usage", params={"scan_id": scan_b}).json() == []
 

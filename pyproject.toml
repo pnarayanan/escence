@@ -5,6 +5,7 @@ description = "Short-video inventory and expiry tracker for everyday items"
 requires-python = ">=3.12"
 dependencies = [
     "authlib>=1.10.0",
+    "boto3>=1.45.11",
     "fastapi>=0.115",
     "google-genai>=3.12.0",
     "httpx>=0.29.0",

@@ -162,6 +162,50 @@ def test_gemini_adapter_uploads_sets_fps_cleans_up_and_logs_tokens() -> None:
     assert out.usage.video_fps_effective == 1.0
 
 
+def test_gemini_adapter_poll_timeout_cleans_up_file() -> None:
+    class StuckGeminiClient:
+        def __init__(self) -> None:
+            self.deleted: list[str] = []
+            self.files = SimpleNamespace(
+                upload=self._upload,
+                get=self._get,
+                delete=self._delete,
+            )
+
+        def _upload(self, *, file: str):
+            return SimpleNamespace(
+                name="files/stuck",
+                uri="https://example.invalid/files/stuck",
+                mime_type="video/mp4",
+                state=SimpleNamespace(name="PROCESSING"),
+            )
+
+        def _get(self, *, name: str):
+            return SimpleNamespace(
+                name=name,
+                uri="https://example.invalid/files/stuck",
+                mime_type="video/mp4",
+                state=SimpleNamespace(name="PROCESSING"),
+            )
+
+        def _delete(self, *, name: str):
+            self.deleted.append(name)
+
+    fake = StuckGeminiClient()
+    adapter = GeminiAdapter(client=fake, poll_seconds=0.0, poll_timeout_seconds=0.0)
+    req = ScanRequest(
+        scan_id="scan_timeout",
+        video_path="clip.mp4",
+        tier=ScanTier.ROUTINE,
+        location=StorageLocation.FRIDGE,
+    )
+    tier_cfg = TierConfig(provider="gemini", model="gemini-2.5-flash")
+
+    with pytest.raises(TimeoutError):
+        adapter.run_scan(req, tier_cfg)
+    assert fake.deleted == ["files/stuck"]
+
+
 def test_cli_run_single_scan_persists_raw_json_and_db_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

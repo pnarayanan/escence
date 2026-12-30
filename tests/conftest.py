@@ -1,5 +1,6 @@
 """Shared Postgres test fixtures."""
 
+import json
 import os
 from uuid import uuid4
 
@@ -27,6 +28,67 @@ from escence.context import LOCAL_USER_ID  # noqa: E402
 from escence.migrate import run_migrations  # noqa: E402
 from escence.schemas import StorageLocation  # noqa: E402
 from escence.seed import seed_local  # noqa: E402
+from escence.storage import ObjectInfo, ObjectNotFoundError, UploadTarget  # noqa: E402
+
+
+class FakeObjectStorage:
+    """In-memory object storage used by API and worker tests."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.content_types: dict[str, str | None] = {}
+        self.upload_targets: dict[str, UploadTarget] = {}
+
+    def put_bytes(self, key: str, data: bytes, content_type: str = "video/mp4") -> None:
+        self.objects[key] = data
+        self.content_types[key] = content_type
+
+    def presign_put(
+        self,
+        key: str,
+        *,
+        content_type: str,
+        expires_in: int,
+    ) -> UploadTarget:
+        target = UploadTarget(
+            url=f"https://r2.test/upload/{key}?expires={expires_in}",
+            method="PUT",
+            headers={"Content-Type": content_type},
+            expires_in_seconds=expires_in,
+        )
+        self.upload_targets[key] = target
+        return target
+
+    def presign_get(self, key: str, *, expires_in: int) -> str:
+        return f"https://r2.test/download/{key}?expires={expires_in}"
+
+    def head(self, key: str) -> ObjectInfo | None:
+        data = self.objects.get(key)
+        if data is None:
+            return None
+        return ObjectInfo(size=len(data), content_type=self.content_types.get(key))
+
+    def download(self, key: str, destination):
+        data = self.objects.get(key)
+        if data is None:
+            raise ObjectNotFoundError(key)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data)
+        return destination
+
+    def put_json(self, key: str, payload: dict) -> None:
+        self.objects[key] = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        self.content_types[key] = "application/json"
+
+    def get_json(self, key: str) -> dict | None:
+        data = self.objects.get(key)
+        if data is None:
+            return None
+        return json.loads(data.decode("utf-8"))
+
+    def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
+        self.content_types.pop(key, None)
 
 TABLES = (
     "item_events",
@@ -92,6 +154,11 @@ def make_client(app_conn):
 @pytest.fixture
 def auth_client(make_client) -> TestClient:
     return make_client(LOCAL_USER_ID)
+
+
+@pytest.fixture
+def fake_storage() -> FakeObjectStorage:
+    return FakeObjectStorage()
 
 
 @pytest.fixture

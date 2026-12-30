@@ -3,6 +3,8 @@
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 import psycopg
@@ -122,6 +124,275 @@ def insert_location(
     return cursor.rowcount == 1
 
 
+@dataclass(frozen=True, slots=True)
+class JobLease:
+    """A worker's claimed job and fencing token."""
+
+    scan_id: str
+    household_id: str
+    attempts: int
+    lease_token: str
+
+
+def expire_stale_scans(
+    conn: psycopg.Connection,
+    household_id: str,
+    older_than_seconds: int,
+) -> int:
+    """Fail abandoned AWAITING_UPLOAD scans so a new scan can start."""
+    cursor = conn.execute(
+        """
+        UPDATE scans
+        SET status = 'FAILED',
+            error = 'upload_expired',
+            updated_at = now()
+        WHERE household_id = %s
+          AND status = 'AWAITING_UPLOAD'
+          AND created_at < now() - make_interval(secs => %s)
+        """,
+        (UUID(str(household_id)), older_than_seconds),
+    )
+    return cursor.rowcount
+
+
+def has_active_scan(conn: psycopg.Connection, household_id: str) -> bool:
+    """Return whether the household already has an in-flight scan."""
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM scans
+        WHERE household_id = %s
+          AND status IN ('AWAITING_UPLOAD', 'QUEUED', 'PROCESSING')
+        LIMIT 1
+        """,
+        (UUID(str(household_id)),),
+    ).fetchone()
+    return row is not None
+
+
+def count_scans_since(
+    conn: psycopg.Connection,
+    household_id: str,
+    since: datetime,
+) -> int:
+    """Count scans created for a household since a timestamp."""
+    row = conn.execute(
+        """
+        SELECT count(*) AS count
+        FROM scans
+        WHERE household_id = %s AND created_at >= %s
+        """,
+        (UUID(str(household_id)), since),
+    ).fetchone()
+    return int(row["count"])
+
+
+def insert_job(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+) -> bool:
+    """Queue a job for a scan; return False if it was already queued."""
+    cursor = conn.execute(
+        """
+        INSERT INTO jobs (scan_id, household_id, status)
+        VALUES (%s, %s, 'QUEUED')
+        ON CONFLICT (scan_id) DO NOTHING
+        """,
+        (UUID(str(scan_id)), UUID(str(household_id))),
+    )
+    return cursor.rowcount == 1
+
+
+def get_job(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+) -> dict | None:
+    """Fetch job state for a scan within the current household context."""
+    return conn.execute(
+        """
+        SELECT *
+        FROM jobs
+        WHERE scan_id = %s AND household_id = %s
+        """,
+        (UUID(str(scan_id)), UUID(str(household_id))),
+    ).fetchone()
+
+
+def claim_next_job(
+    conn: psycopg.Connection,
+    lease_seconds: int,
+) -> JobLease | None:
+    """Atomically claim the next queued or lease-expired job."""
+    row = conn.execute(
+        "SELECT * FROM claim_next_job(%s)",
+        (lease_seconds,),
+    ).fetchone()
+    if row is None:
+        return None
+    return JobLease(
+        scan_id=str(row["scan_id"]),
+        household_id=str(row["household_id"]),
+        attempts=int(row["attempts"]),
+        lease_token=str(row["lease_token"]),
+    )
+
+
+def is_job_lease_valid(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+    lease_token: str,
+) -> bool:
+    """Check whether a worker still owns the job lease."""
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM jobs
+        WHERE household_id = %s
+          AND scan_id = %s
+          AND status = 'PROCESSING'
+          AND lease_token = %s
+        """,
+        (UUID(str(household_id)), UUID(str(scan_id)), UUID(str(lease_token))),
+    ).fetchone()
+    return row is not None
+
+
+def extend_job_lease(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+    lease_token: str,
+    lease_seconds: int,
+) -> bool:
+    """Extend a processing job's lease if the token still matches."""
+    cursor = conn.execute(
+        """
+        UPDATE jobs
+        SET lease_expires_at = now() + make_interval(secs => %s),
+            updated_at = now()
+        WHERE household_id = %s
+          AND scan_id = %s
+          AND status = 'PROCESSING'
+          AND lease_token = %s
+        """,
+        (
+            lease_seconds,
+            UUID(str(household_id)),
+            UUID(str(scan_id)),
+            UUID(str(lease_token)),
+        ),
+    )
+    return cursor.rowcount == 1
+
+
+def complete_job(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+    lease_token: str,
+) -> bool:
+    """Mark a leased job completed if the lease token still matches."""
+    cursor = conn.execute(
+        """
+        UPDATE jobs
+        SET status = 'COMPLETED',
+            lease_token = NULL,
+            lease_expires_at = NULL,
+            last_error = NULL,
+            completed_at = now(),
+            updated_at = now()
+        WHERE household_id = %s
+          AND scan_id = %s
+          AND status = 'PROCESSING'
+          AND lease_token = %s
+        """,
+        (UUID(str(household_id)), UUID(str(scan_id)), UUID(str(lease_token))),
+    )
+    return cursor.rowcount == 1
+
+
+def requeue_job(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+    lease_token: str,
+    run_after: datetime,
+    error: str,
+) -> bool:
+    """Return a leased job to the queue for a later retry."""
+    cursor = conn.execute(
+        """
+        UPDATE jobs
+        SET status = 'QUEUED',
+            run_after = %s,
+            lease_token = NULL,
+            lease_expires_at = NULL,
+            last_error = %s,
+            updated_at = now()
+        WHERE household_id = %s
+          AND scan_id = %s
+          AND status = 'PROCESSING'
+          AND lease_token = %s
+        """,
+        (
+            run_after,
+            error,
+            UUID(str(household_id)),
+            UUID(str(scan_id)),
+            UUID(str(lease_token)),
+        ),
+    )
+    return cursor.rowcount == 1
+
+
+def fail_job(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+    lease_token: str,
+    error: str,
+) -> bool:
+    """Mark a leased job permanently failed."""
+    cursor = conn.execute(
+        """
+        UPDATE jobs
+        SET status = 'FAILED',
+            lease_token = NULL,
+            lease_expires_at = NULL,
+            last_error = %s,
+            completed_at = now(),
+            updated_at = now()
+        WHERE household_id = %s
+          AND scan_id = %s
+          AND status = 'PROCESSING'
+          AND lease_token = %s
+        """,
+        (error, UUID(str(household_id)), UUID(str(scan_id)), UUID(str(lease_token))),
+    )
+    return cursor.rowcount == 1
+
+
+def has_usage_log(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+) -> bool:
+    """Return whether usage has already been recorded for a scan."""
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM usage_log
+        WHERE household_id = %s AND scan_id = %s
+        LIMIT 1
+        """,
+        (UUID(str(household_id)), UUID(str(scan_id))),
+    ).fetchone()
+    return row is not None
+
+
 def _row_to_scan(row: dict) -> ScanRecord:
     return ScanRecord(
         scan_id=str(row["id"]),
@@ -129,6 +400,8 @@ def _row_to_scan(row: dict) -> ScanRecord:
         raw_response_path=row["raw_response_path"],
         tier=row["tier"],
         location=StorageLocation(row["location_name"]) if row["location_name"] else None,
+        provider=row.get("provider"),
+        note=row.get("note"),
         status=row["status"],
         transcript=row["transcript"],
         warnings=list(row["warnings"] or []),
@@ -195,17 +468,19 @@ def insert_scan(
     conn.execute(
         """
         INSERT INTO scans (
-            id, household_id, location_id, tier, status,
+            id, household_id, location_id, tier, provider, note, status,
             video_path, raw_response_path, transcript, warnings, error,
             created_at, updated_at
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             UUID(scan.scan_id),
             UUID(household_id),
             location_id,
             scan.tier.value,
+            scan.provider,
+            scan.note,
             scan.status.value,
             scan.video_path,
             scan.raw_response_path,
@@ -231,6 +506,8 @@ def update_scan(
         UPDATE scans
         SET location_id = %s,
             tier = %s,
+            provider = %s,
+            note = %s,
             status = %s,
             video_path = %s,
             raw_response_path = %s,
@@ -243,6 +520,8 @@ def update_scan(
         (
             location_id,
             scan.tier.value,
+            scan.provider,
+            scan.note,
             scan.status.value,
             scan.video_path,
             scan.raw_response_path,

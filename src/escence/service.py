@@ -7,6 +7,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import psycopg
+
 from escence import db
 from escence.adapters.base import ScanAdapter
 from escence.adapters.registry import build_adapter, resolve_tier_config
@@ -16,6 +18,7 @@ from escence.schemas import (
     Digest,
     InventoryItem,
     ItemStatus,
+    ScanArtifact,
     ScanRecord,
     ScanRequest,
     ScanResult,
@@ -27,6 +30,12 @@ from escence.schemas import (
     today_utc,
     utc_now,
 )
+from escence.storage import (
+    ObjectStorage,
+    UploadTarget,
+    scan_raw_response_key,
+    scan_video_key,
+)
 
 MAX_LOCATION_NAME_LENGTH = 60
 
@@ -37,6 +46,22 @@ class ItemNotFoundError(LookupError):
 
 class LocationAlreadyExistsError(ValueError):
     """Raised when a household already has a location with that name."""
+
+
+class ActiveScanError(ValueError):
+    """Raised when a household already has an in-flight scan."""
+
+
+class ScanQuotaExceededError(ValueError):
+    """Raised when a household has reached its daily scan limit."""
+
+
+class ScanUploadNotFoundError(ValueError):
+    """Raised when a queued scan's uploaded object is missing."""
+
+
+class InvalidUploadError(ValueError):
+    """Raised when an uploaded object fails size or content checks."""
 
 
 @dataclass(slots=True)
@@ -127,6 +152,134 @@ def create_location(
     return normalized
 
 
+def _safe_video_filename(video_name: str) -> str:
+    original = Path(video_name or "upload.mp4").name
+    suffix = Path(original).suffix.lower()
+    stem = "".join(
+        char if char.isalnum() or char in "._-" else "_" for char in Path(original).stem
+    )
+    return f"{uuid4().hex[:12]}_{stem or 'upload'}{suffix}"
+
+
+def create_queued_scan(
+    *,
+    household_id: str,
+    location: StorageLocation,
+    video_name: str,
+    content_type: str,
+    tier: ScanTier = ScanTier.ROUTINE,
+    provider: str | None = None,
+    note: str | None = None,
+    storage: ObjectStorage,
+    upload_url_ttl_seconds: int = 900,
+    daily_scan_limit: int = 10,
+    config_path: str | Path | None = None,
+) -> tuple[ScanRecord, UploadTarget]:
+    """Create an AWAITING_UPLOAD scan and return a short-lived direct upload target."""
+    _load_config(config_path)
+    scan_id = str(uuid4())
+    created_at = utc_now()
+    filename = _safe_video_filename(video_name)
+    video_key = scan_video_key(household_id, scan_id, filename)
+    raw_key = scan_raw_response_key(household_id, scan_id)
+    upload = storage.presign_put(
+        video_key,
+        content_type=content_type,
+        expires_in=upload_url_ttl_seconds,
+    )
+    record = ScanRecord(
+        scan_id=scan_id,
+        video_path=video_key,
+        raw_response_path=raw_key,
+        tier=tier,
+        location=location,
+        provider=provider,
+        note=note,
+        status=ScanStatus.AWAITING_UPLOAD,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    conn = db.connect()
+    try:
+        try:
+            with db.household_transaction(conn, household_id):
+                db.expire_stale_scans(conn, household_id, upload_url_ttl_seconds)
+                start_of_day = created_at.replace(hour=0, minute=0, second=0, microsecond=0)
+                if db.count_scans_since(conn, household_id, start_of_day) >= daily_scan_limit:
+                    raise ScanQuotaExceededError("Daily scan limit reached")
+                if db.has_active_scan(conn, household_id):
+                    raise ActiveScanError("A scan is already in progress")
+                db.insert_scan(conn, household_id, record)
+        except psycopg.errors.UniqueViolation as exc:
+            raise ActiveScanError("A scan is already in progress") from exc
+    finally:
+        conn.close()
+    return record, upload
+
+
+def complete_queued_scan(
+    scan_id: str,
+    *,
+    household_id: str,
+    max_upload_bytes: int,
+    storage: ObjectStorage,
+    config_path: str | Path | None = None,
+) -> ScanRecord | None:
+    """Verify the uploaded object and enqueue the scan exactly once."""
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            scan = db.get_scan(conn, household_id, scan_id)
+        if scan is None:
+            return None
+        if scan.status is not ScanStatus.AWAITING_UPLOAD:
+            return scan
+
+        info = storage.head(scan.video_path)
+        if info is None:
+            raise ScanUploadNotFoundError("Uploaded video not found")
+        if info.size <= 0 or info.size > max_upload_bytes:
+            raise InvalidUploadError("Uploaded video size is not allowed")
+        if info.content_type and not info.content_type.lower().startswith("video/"):
+            raise InvalidUploadError("Uploaded file must be a video")
+
+        with db.household_transaction(conn, household_id):
+            current = db.get_scan(conn, household_id, scan_id)
+            if current is None:
+                return None
+            if current.status is not ScanStatus.AWAITING_UPLOAD:
+                return current
+            queued = current.model_copy(
+                update={
+                    "status": ScanStatus.QUEUED,
+                    "error": None,
+                    "updated_at": utc_now(),
+                }
+            )
+            db.update_scan(conn, household_id, queued)
+            db.insert_job(conn, household_id, scan_id)
+            return queued
+    finally:
+        conn.close()
+
+
+def load_scan_artifact(
+    scan_record: ScanRecord,
+    storage: ObjectStorage,
+) -> ScanArtifact | None:
+    """Load a completed worker artifact from object storage, if present."""
+    if not scan_record.raw_response_path:
+        return None
+    payload = storage.get_json(scan_record.raw_response_path)
+    if payload is None:
+        return None
+    try:
+        return ScanArtifact.model_validate(payload)
+    except ValueError:
+        return None
+
+
 def run_scan(
     video_path: Path,
     *,
@@ -155,6 +308,8 @@ def run_scan(
         video_path=str(video_path),
         tier=tier,
         location=location,
+        provider=provider,
+        note=note,
         status=ScanStatus.PROCESSING,
         created_at=scan_started_at,
         updated_at=scan_started_at,

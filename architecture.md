@@ -26,10 +26,11 @@ Out of scope for v1 (schema fields remain compatible):
 - **Runtime:** Python 3.12+, managed with `uv`.
 - **Models and config:** Pydantic v2 and PyYAML (`config.yaml`).
 - **Storage:** Postgres via `psycopg` (local Postgres runs in Docker Compose; no ORM in v1).
-- **API (Phase 2):** FastAPI.
+- **Object storage:** local filesystem in development; private Cloudflare R2 bucket with presigned URLs in hosted queue mode.
+- **API and worker:** FastAPI web service plus a background worker using the same Docker image; Postgres job table for queueing/leases.
 - **Media:** `ffmpeg` (used only for frame extraction when a model lacks native video input).
 - **Tests and lint:** `pytest` and `ruff`.
-- **Deployment target:** local Postgres via Docker Compose; containerized FastAPI deployment with managed Postgres and private-network DB access; hosted telemetry/background worker pipeline remain future work.
+- **Deployment target:** containerized FastAPI web + worker with managed Postgres and private-network DB access; telemetry, retention, spend caps, and restore drills remain M6 work.
 
 ## Design Rules
 
@@ -44,11 +45,15 @@ Out of scope for v1 (schema fields remain compatible):
 4. **Audio degradation:** missing or failed transcription records a warning and does not fail the scan.
 5. **Tooling defaults:** web search tools are disabled on routine scans (`tools: []` on Glimpse).
 6. **Telemetry:** every live run inserts a row in `usage_log` with `provider`, `model`, `latency_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens`, `video_fps_effective`, `frames_processed`, `estimated_cost_usd`, and `warnings`.
+7. **Queued hosted scans:** one active scan per household; browser uploads directly to private R2; worker claims jobs with `FOR UPDATE SKIP LOCKED` leases, renews leases while running, retries temporary failures with backoff, and verifies its lease token before atomically saving inventory changes and marking the scan complete.
+8. **Idempotent paid calls:** the worker persists a scan artifact containing the raw provider response, normalized result, and usage telemetry to R2 immediately after the provider responds. Retries reuse that artifact and do not call the provider or record duplicate usage.
+9. **Limits and timeouts:** server-side provider/tier allowlists, upload size/type checks, daily per-household scan quota, and explicit provider polling/request timeouts. A global spend cap and broader hosted observability/retention remain M6.
 
 ## Layers
 
 - **Models (`src/escence/schemas.py`):** Pydantic v2 contracts shared across adapters, transition logic, and storage.
-- **Storage (`src/escence/migrations/`, `src/escence/db.py`):** Postgres persistence behind household-scoped functions with row-level security returning Pydantic models; the `locations` table holds seeded defaults and household-defined names.
+- **Storage (`src/escence/migrations/`, `src/escence/db.py`):** Postgres persistence behind household-scoped functions with row-level security returning Pydantic models; the `locations` table holds seeded defaults and household-defined names; `jobs` holds queued/leased worker jobs and `claim_next_job` is a narrowly scoped security-definer function for worker claiming.
+- **Object storage and worker (`src/escence/storage.py`, `src/escence/worker.py`):** R2 presigning/download/upload plus the background worker loop, lease heartbeat, retry classification, fencing, and atomic result application.
 - **Config (`config.yaml`, `src/escence/config.py`):** Maps `routine`, `thorough`, and `reanalyze` tiers to provider adapters, sets local paths, and defines server-side API limits/allowlists.
 - **Auth (`src/escence/auth.py`, `src/escence/admin.py`):** Validates OIDC claims, stores hashed sessions, claims single-use invites, and creates household memberships.
 - **Presets (`src/escence/presets.py`):** Shelf-life windows and storage tips for common vegetables, used when no label date is visible.

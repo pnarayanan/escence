@@ -27,24 +27,31 @@ Early prototype. The tested path currently includes:
 - Mobile-friendly web UI served by FastAPI with sign-in/out state, location-grouped inventory, and compact expandable scan history
 - Offline replay fixtures and an evaluation CLI
 - Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
+- Postgres-backed job queue and background worker with leases, retries, quiet-shutdown handling, and idempotent artifact reuse
+- Direct browser uploads to private Cloudflare R2 in hosted/queue mode, with presigned upload/download URLs
 - Offline tests, Ruff checks, and GitHub Actions CI
-- Docker image and Render Blueprint for deployment (background scanning disabled pending the worker/R2 pipeline)
+- Docker image and Render Blueprint for web + worker + Postgres; hosted scanning can be enabled after configuring the R2 bucket and secrets
 
 Still in progress:
 
-- Background worker/job queue, Cloudflare R2 uploads, and enabling hosted scanning
+- Hosted telemetry, retention, spend caps, restore drills, and the privacy page (M6)
 - Recording broader multi-provider comparison results on a small set of clips
-- Hosted telemetry, retention, spend caps, and restore drills (Phase 3)
+- Location rename/archive and first-run setup polish
 
-State transitions are applied after each scan and persisted in Postgres; replay runs the same diff path from saved raw responses without a provider call.
+Local development defaults to synchronous scans and the local filesystem. Setting `ESCENCE_STORAGE_BACKEND=r2` enables the queued flow: the browser requests a signed R2 upload URL, the worker claims the Postgres job, and results are written back atomically. State transitions are applied after each scan and persisted in Postgres; replay runs the same diff path from saved raw responses without a provider call.
 
 ```mermaid
 flowchart LR
-    V["Video pan\n(+ optional audio)"] --> A["Provider adapter\n(Gemini / Glimpse)"]
-    DB[("Postgres\ninventory & expiry")] -->|"compact item list"| A
-    A --> R["raw_response.json\n(offline replay)"]
-    A --> U["usage_log\n(latency, tokens, warnings)"]
-    R --> D["diff_engine.py\n(deterministic rules)"]
+    B["Browser"] -->|"POST /scans → signed upload URL"| W["FastAPI"]
+    B -->|"PUT video"| R2[("Cloudflare R2\nprivate bucket")]
+    W -->|"scan + job rows"| DB[("Postgres\ninventory, scans, jobs")]
+    DB -->|"claim job with lease"| K["Worker\n(same Docker image)"]
+    R2 -->|"download video"| K
+    K --> A["Provider adapter\n(Gemini / Glimpse)"]
+    A --> Q["Scan artifact JSON\n(raw provider response + result + usage)"]
+    Q --> R2
+    A --> U["usage_log"]
+    Q --> D["diff_engine.py\n(deterministic rules)"]
     P["Expiry presets\n& storage tips"] --> D
     D --> DB
 ```
@@ -174,13 +181,15 @@ Auth endpoints:
 - `GET /auth/callback` — OIDC callback
 - `GET /auth/needs-invite` — invite-required page
 - `POST /auth/logout` — revoke and clear the session
-- `GET /auth/me` — current user, household, and role
+- `GET /auth/me` — current user, household, role, and `scan_mode` (`sync` or `queue`)
 
 Authenticated data endpoints:
 
-- `POST /scans` — multipart video upload (`video`, required `location`, optional `tier`, `provider`, `note`)
+- `POST /scans` — sync mode: multipart video upload (`video`, required `location`, optional `tier`, `provider`, `note`); queue mode: metadata form (`location`, `video_name`, optional `content_type`, `tier`, `provider`, `note`) returning a signed upload URL
+- `POST /scans/{scan_id}/complete` — queue mode: verify the uploaded R2 object and enqueue the scan (idempotent)
+- `GET /scans/{scan_id}` — scan status/detail for polling, including observations once completed
 - `GET /scans` — recent safe scan summaries newest-first, optional `?limit=20`
-- `GET /scans/{scan_id}/video` — stream the uploaded video for a scan
+- `GET /scans/{scan_id}/video` — stream the uploaded video (or redirect to a short-lived signed URL in R2 mode)
 - `GET /inventory` — list inventory, optional `?status=UNSEEN`
 - `GET /locations` — list the household's configured storage locations
 - `POST /locations` — add a household location (`{"name": "Garage freezer"}`; normalized to snake_case)
@@ -197,13 +206,67 @@ For LAN access from a phone, bind to all interfaces:
 ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 ```
 
+### Queued scans with R2 and a worker
+
+Hosted deployments use queue mode so video uploads never pass through the web process and long provider calls run in a separate worker. Local sync mode remains the default.
+
+Required environment variables for queue mode (set on **both** web and worker unless noted):
+
+```bash
+ESCENCE_STORAGE_BACKEND=r2
+ESCENCE_R2_BUCKET=escence-scans
+ESCENCE_R2_ENDPOINT_URL=https://<account-id>.r2.cloudflarestorage.com
+ESCENCE_R2_ACCESS_KEY_ID=...
+ESCENCE_R2_SECRET_ACCESS_KEY=...
+# Worker only:
+GEMINI_API_KEY=...
+ELORIAN_API_KEY=...
+```
+
+Create a private Cloudflare R2 bucket and an S3 API token with Object Read & Write access for that bucket. Add a CORS policy on the bucket allowing the app origin to upload directly:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://app.escence.app"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["Content-Type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+
+Run the worker locally or in its own process:
+
+```bash
+# Process queued jobs continuously
+uv run python -m escence.worker
+
+# Process at most one job (useful for debugging)
+uv run python -m escence.worker --once
+```
+
+Queue behaviour:
+
+- `POST /scans` creates an `AWAITING_UPLOAD` scan and returns a short-lived presigned R2 `PUT` URL.
+- The browser uploads the file directly to R2, then calls `POST /scans/{scan_id}/complete`.
+- Completion verifies size/content type and creates one Postgres job; repeated calls are idempotent.
+- The worker claims jobs with leases, renews leases while the provider call runs, retries transient failures with exponential backoff, and fences stale workers before saving results.
+- After the provider responds, the worker saves the raw response + normalized result + usage artifact to R2. If the worker dies before finishing, a retry reuses that artifact instead of paying for a second model call.
+- Each household can have one active scan at a time and is limited to `api.daily_scan_limit` scans per UTC day (default 10).
+
+The Render Blueprint includes the `escence-worker` service and leaves `ESCENCE_SCANNING_ENABLED=false` on the web service until the R2 bucket, CORS policy, and secrets are in place. After adding the `ESCENCE_R2_*` values and provider keys to both services, sync the Blueprint and set `ESCENCE_SCANNING_ENABLED=true` on `escence-web`.
+
 ## Repository layout
 
 | Path | Description |
 | --- | --- |
 | `src/escence/schemas.py` | Pydantic v2 contracts for inventory, scans, and usage logs |
-| `src/escence/db.py` | Postgres data access with household-scoped RLS transactions |
-| `src/escence/migrations/` | Versioned Postgres schema and RLS SQL migrations |
+| `src/escence/db.py` | Postgres data access with household-scoped RLS transactions, jobs, and leases |
+| `src/escence/storage.py` | Private object storage abstraction, R2 presigning, and key helpers |
+| `src/escence/worker.py` | Background worker for queued scans, retries, leases, and idempotent saves |
+| `src/escence/migrations/` | Versioned Postgres schema, RLS, and queue SQL migrations |
 | `src/escence/migrate.py` | Migration runner CLI |
 | `src/escence/seed.py` | Local seeded user, household, and locations |
 | `src/escence/context.py` | Local development request context |
@@ -219,7 +282,7 @@ ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 | `Dockerfile` | Production container image (non-root, `$PORT`-aware) |
 | `.dockerignore` | Keeps local artifacts/secrets out of the image |
 | `compose.yaml` | Local Postgres container |
-| `render.yaml` | Render Blueprint for web service + Postgres + migrations |
+| `render.yaml` | Render Blueprint for web + worker services, Postgres, and migrations |
 | `src/escence/diff_engine.py` | Deterministic inventory state transition rules |
 | `src/escence/replay.py` | Offline parsing of saved provider responses |
 | `src/escence/eval_cli.py` | Fixture replay and evaluation CLI |
@@ -240,6 +303,8 @@ ESCENCE_API_HOST=0.0.0.0 uv run python -m escence.api
 | `tests/test_auth.py` | OIDC claims, sessions, and invite tests |
 | `tests/test_api_auth.py` | HTTP OIDC callback, CSRF, docs, and upload-limit tests |
 | `tests/test_api_isolation.py` | Route coverage and household isolation tests |
+| `tests/test_queue.py` | Queue API flow, job leases, retries, and worker idempotency tests |
+| `tests/test_storage.py` | R2 storage configuration, presigning, and round-trip tests |
 | `architecture.md` | System design, constraints, and data model notes |
 | `plan.md` | Milestone checklist |
 

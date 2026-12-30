@@ -2,15 +2,25 @@
 # Switch providers or tune tiers here without changing application code.
 
 storage:
+  backend: local  # local filesystem for development; r2 for hosted queue mode
   scans_dir: data/scans
   uploads_dir: data/uploads
+  upload_url_ttl_seconds: 900
+  download_url_ttl_seconds: 300
 
 # Server-side API policy (clients cannot pick arbitrary providers/tiers)
 api:
   allowed_providers: [gemini, glimpse]
   allowed_tiers: [routine, thorough, reanalyze]
   max_upload_bytes: 78643200  # 75 MB
+  daily_scan_limit: 10
   scanning_enabled: true
+
+worker:
+  poll_interval_seconds: 2
+  lease_seconds: 180
+  max_attempts: 3
+  retry_base_seconds: 30
 
 tiers:
   routine:

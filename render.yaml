@@ -23,8 +23,11 @@ services:
         value: production
       - key: ESCENCE_APP_ORIGIN
         value: https://app.escence.app
+      # Keep false until the R2 bucket, CORS rules, and R2 secrets are configured.
       - key: ESCENCE_SCANNING_ENABLED
         value: "false"
+      - key: ESCENCE_STORAGE_BACKEND
+        value: r2
       - key: ESCENCE_SESSION_SECRET
         generateValue: true
       - key: GOOGLE_CLIENT_ID
@@ -33,10 +36,61 @@ services:
         sync: false
       - key: ESCENCE_APP_DB_PASSWORD
         sync: false
+      - key: ESCENCE_R2_BUCKET
+        sync: false
+      - key: ESCENCE_R2_ENDPOINT_URL
+        sync: false
+      - key: ESCENCE_R2_ACCESS_KEY_ID
+        sync: false
+      - key: ESCENCE_R2_SECRET_ACCESS_KEY
+        sync: false
       - key: MIGRATION_DATABASE_URL
         fromDatabase:
           name: escence-db
           property: connectionString
+      - key: PGHOST
+        fromDatabase:
+          name: escence-db
+          property: host
+      - key: PGPORT
+        fromDatabase:
+          name: escence-db
+          property: port
+      - key: PGDATABASE
+        fromDatabase:
+          name: escence-db
+          property: database
+      - key: PGUSER
+        value: escence_app
+
+  - type: worker
+    name: escence-worker
+    runtime: docker
+    plan: 0.5c-512mb
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -m escence.worker
+    maxShutdownDelaySeconds: 300
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: ESCENCE_ENV
+        value: production
+      - key: ESCENCE_STORAGE_BACKEND
+        value: r2
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ELORIAN_API_KEY
+        sync: false
+      - key: ESCENCE_APP_DB_PASSWORD
+        sync: false
+      - key: ESCENCE_R2_BUCKET
+        sync: false
+      - key: ESCENCE_R2_ENDPOINT_URL
+        sync: false
+      - key: ESCENCE_R2_ACCESS_KEY_ID
+        sync: false
+      - key: ESCENCE_R2_SECRET_ACCESS_KEY
+        sync: false
       - key: PGHOST
         fromDatabase:
           name: escence-db
