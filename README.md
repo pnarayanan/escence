@@ -29,12 +29,15 @@ Early prototype. The tested path currently includes:
 - Repeatable live benchmark CLI for comparing providers, tiers, and FPS settings
 - Postgres-backed job queue and background worker with leases, retries, quiet-shutdown handling, and idempotent artifact reuse
 - Direct browser uploads to private Cloudflare R2 in hosted/queue mode, with presigned upload/download URLs
+- Video retention cleanup (30 days by default), plus scan, account, and household deletion including R2 artifacts
+- Global daily scan/spend cap, per-household daily quota, and readiness endpoint
+- Plain-language privacy page served at `/privacy`
 - Offline tests, Ruff checks, and GitHub Actions CI
 - Docker image and Render Blueprint for web + worker + Postgres; hosted scanning can be enabled after configuring the R2 bucket and secrets
 
 Still in progress:
 
-- Hosted telemetry, retention, spend caps, restore drills, and the privacy page (M6)
+- Hosted error tracking/alerts, backup automation, and a completed restore drill (M6)
 - Recording broader multi-provider comparison results on a small set of clips
 - Location rename/archive and first-run setup polish
 
@@ -203,7 +206,12 @@ Authenticated data endpoints:
 - `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses
 - `GET /usage` — usage telemetry, optional `?scan_id=...`
 - `POST /households/{household_id}/invites` — owner creates a join-household invite
+- `DELETE /scans/{scan_id}` — delete a completed/failed scan and its stored artifacts; inventory stays
+- `DELETE /households/{household_id}` — owner deletes the household, data, and stored artifacts
+- `DELETE /auth/account` — delete the signed-in account, transferring ownership or removing sole-member households
+- `GET /privacy` — public plain-language privacy page
 - `GET /health` — public process health check
+- `GET /ready` — public readiness check (verifies database connectivity)
 
 For LAN access from a phone, bind to all interfaces:
 
@@ -260,6 +268,9 @@ Queue behaviour:
 - The worker claims jobs with leases, renews leases while the provider call runs, retries transient failures with exponential backoff, and fences stale workers before saving results.
 - After the provider responds, the worker saves the raw response + normalized result + usage artifact to R2. If the worker dies before finishing, a retry reuses that artifact instead of paying for a second model call.
 - Each household can have one active scan at a time and is limited to `api.daily_scan_limit` scans per UTC day (default 10).
+- A global UTC-day safety cap (`api.global_daily_scan_limit`, `api.global_daily_spend_cap_usd`) pauses new scans across all households.
+- The worker also runs video retention cleanup at startup and every `retention.cleanup_interval_seconds`: videos older than `retention.video_days` (default 30) are deleted from local storage/R2 and marked `video_deleted_at`; scan results and raw model artifacts remain available.
+- Scan, account, and household deletion remove corresponding R2 objects; deleting a scan keeps inventory items and detaches their history references.
 
 The Render Blueprint includes the `escence-worker` service and leaves `ESCENCE_SCANNING_ENABLED=false` on the web service until the R2 bucket, CORS policy, and secrets are in place. After adding the `ESCENCE_R2_*` values and provider keys to both services, sync the Blueprint and set `ESCENCE_SCANNING_ENABLED=true` on `escence-web`.
 

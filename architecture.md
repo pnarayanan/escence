@@ -47,7 +47,9 @@ Out of scope for v1 (schema fields remain compatible):
 6. **Telemetry:** every live run inserts a row in `usage_log` with `provider`, `model`, `latency_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens`, `video_fps_effective`, `frames_processed`, `estimated_cost_usd`, and `warnings`.
 7. **Queued hosted scans:** one active scan per household; browser uploads directly to private R2; worker claims jobs with `FOR UPDATE SKIP LOCKED` leases, renews leases while running, retries temporary failures with backoff, and verifies its lease token before atomically saving inventory changes and marking the scan complete.
 8. **Idempotent paid calls:** the worker persists a scan artifact containing the raw provider response, normalized result, and usage telemetry to R2 immediately after the provider responds. Retries reuse that artifact and do not call the provider or record duplicate usage.
-9. **Limits and timeouts:** server-side provider/tier allowlists, upload size/type checks, daily per-household scan quota, and explicit provider polling/request timeouts. A global spend cap and broader hosted observability/retention remain M6.
+9. **Limits and timeouts:** server-side provider/tier allowlists, upload size/type checks, daily per-household scan quota, a global UTC-day scan/spend cap, and explicit provider polling/request timeouts.
+10. **Retention and deletion:** the worker deletes videos older than the retention window (default 30 days) and marks `scans.video_deleted_at`; raw model artifacts and inventory history remain. Scan, account, and household deletion remove associated local/R2 artifacts; sole-member household deletion and ownership transfer are handled transactionally.
+11. **Privacy and readiness:** `/privacy` serves a plain-language privacy page; `/health` is process-only and `/ready` verifies database connectivity. External error tracking/alerts and a restore drill remain M6 follow-ups.
 
 ## Layers
 

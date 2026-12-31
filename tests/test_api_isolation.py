@@ -17,14 +17,18 @@ from escence.schemas import (
 EXPECTED_ROUTES = {
     ("GET", "/"),
     ("GET", "/auth/needs-invite"),
+    ("GET", "/privacy"),
     ("GET", "/health"),
+    ("GET", "/ready"),
     ("GET", "/auth/login"),
     ("GET", "/auth/callback"),
     ("POST", "/auth/logout"),
     ("GET", "/auth/me"),
+    ("DELETE", "/auth/account"),
     ("POST", "/scans"),
     ("GET", "/scans"),
     ("GET", "/scans/{scan_id}"),
+    ("DELETE", "/scans/{scan_id}"),
     ("POST", "/scans/{scan_id}/complete"),
     ("GET", "/scans/{scan_id}/video"),
     ("GET", "/inventory"),
@@ -35,6 +39,7 @@ EXPECTED_ROUTES = {
     ("POST", "/inventory/{item_id}/confirm"),
     ("GET", "/usage"),
     ("POST", "/households/{household_id}/invites"),
+    ("DELETE", "/households/{household_id}"),
 }
 
 
@@ -110,12 +115,19 @@ def test_unauthenticated_protected_routes_rejected() -> None:
         ("GET", "/scans/nope"),
         ("POST", "/scans/nope/complete"),
         ("GET", "/auth/me"),
+        ("DELETE", "/auth/account"),
+        ("DELETE", "/scans/nope"),
         ("GET", "/scans/nope/video"),
         ("POST", "/inventory/nope/resolve"),
         ("POST", "/inventory/nope/confirm"),
         ("POST", "/households/nope/invites"),
+        ("DELETE", "/households/nope"),
     ):
-        kwargs = {"headers": {"Origin": "https://testserver"}} if method == "POST" else {}
+        kwargs = (
+            {"headers": {"Origin": "https://testserver"}}
+            if method in {"POST", "PUT", "PATCH", "DELETE"}
+            else {}
+        )
         if method == "POST" and "resolve" in path:
             kwargs["json"] = {"status": "CONSUMED"}
         if method == "POST" and "invites" in path:
@@ -219,7 +231,9 @@ def test_household_a_cannot_access_household_b(
     assert [scan["scan_id"] for scan in scans.json()] == []
 
     assert client_a.get(f"/scans/{scan_b}").status_code == 404
+    assert client_a.delete(f"/scans/{scan_b}").status_code == 404
     assert client_a.get(f"/scans/{scan_b}/video").status_code == 404
+    assert client_a.delete(f"/households/{house_b['household_id']}").status_code == 404
     assert client_a.get("/usage", params={"scan_id": scan_b}).json() == []
 
     resolve = client_a.post(

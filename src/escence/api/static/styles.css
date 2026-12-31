@@ -1123,6 +1123,11 @@ button.ok:hover:not(:disabled) {
   border-top: 1px solid var(--line);
 }
 
+.scan-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .app-footer,
 .landing-footer {
   border-top: 1px solid var(--line);
@@ -1150,6 +1155,42 @@ button.ok:hover:not(:disabled) {
 .landing-footer a:hover {
   color: var(--accent-dark);
   text-decoration: underline;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.legal-card {
+  width: min(760px, 100%);
+  margin: 1.5rem auto 3rem;
+  padding: clamp(1.4rem, 4vw, 2.5rem);
+}
+
+.legal-card h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+}
+
+.legal-card h2 {
+  margin-top: 1.6rem;
+  font-size: 1.35rem;
+}
+
+.legal-card p,
+.legal-card li {
+  color: var(--ink-soft);
+}
+
+.legal-card ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.legal-card li + li {
+  margin-top: 0.35rem;
 }
 
 /* Landing page */

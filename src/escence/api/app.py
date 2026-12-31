@@ -8,7 +8,17 @@ from typing import Annotated
 from uuid import uuid4
 
 from authlib.integrations.starlette_client import OAuth
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -104,6 +114,7 @@ def _scan_summary(scan: ScanRecord) -> ScanSummary:
         tier=scan.tier,
         location=scan.location,
         video_name=Path(scan.video_path).name if scan.video_path else None,
+        video_available=bool(scan.video_path) and scan.video_deleted_at is None,
         transcript=scan.transcript,
         warnings=list(scan.warnings),
         error_code="scan_failed" if scan.status is ScanStatus.FAILED else None,
@@ -249,10 +260,25 @@ def create_app() -> FastAPI:
     def needs_invite() -> FileResponse:
         return FileResponse(_STATIC_DIR / "needs_invite.html")
 
-
+    @app.get("/privacy", include_in_schema=False)
+    def privacy() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "privacy.html")
 
     @app.get("/health")
     def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/ready")
+    def ready() -> dict[str, str]:
+        try:
+            conn = db.connect()
+            try:
+                conn.execute("SELECT 1")
+            finally:
+                conn.close()
+        except Exception:
+            logger.exception("Readiness check failed")
+            raise _api_error(503, "not_ready", "Database is unavailable") from None
         return {"status": "ok"}
 
     @app.get("/auth/login")
@@ -329,6 +355,37 @@ def create_app() -> FastAPI:
             secure=True,
             samesite="lax",
             path="/",
+        )
+        return response
+
+    @app.delete("/auth/account", status_code=204)
+    def delete_account(
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> Response:
+        cfg = load_config()
+        object_storage = None
+        if cfg.storage.backend == "r2":
+            object_storage = _storage_for(cfg)
+        try:
+            service.delete_account(
+                context.user_id,
+                household_id=context.household_id,
+                storage=object_storage,
+            )
+        except storage.StorageError:
+            logger.exception("Could not delete account artifacts")
+            raise _api_error(
+                503,
+                "storage_unavailable",
+                "Scan storage is unavailable",
+            ) from None
+        response = Response(status_code=204)
+        response.delete_cookie(
+            auth.SESSION_COOKIE_NAME,
+            path="/",
+            secure=True,
+            httponly=True,
+            samesite="lax",
         )
         return response
 
@@ -443,6 +500,7 @@ def create_app() -> FastAPI:
                     storage=object_storage,
                     upload_url_ttl_seconds=cfg.storage.upload_url_ttl_seconds,
                     daily_scan_limit=cfg.api.daily_scan_limit,
+                    config=cfg,
                 )
             except service.ActiveScanError:
                 raise _api_error(
@@ -455,6 +513,12 @@ def create_app() -> FastAPI:
                     429,
                     "daily_scan_limit_reached",
                     "Daily scan limit reached",
+                ) from None
+            except service.GlobalScanBudgetError:
+                raise _api_error(
+                    429,
+                    "scan_budget_exhausted",
+                    "Scanning is temporarily paused",
                 ) from None
             except storage.StorageError:
                 logger.exception("Could not create queued scan upload")
@@ -492,6 +556,12 @@ def create_app() -> FastAPI:
                 provider=provider_override,
                 note=note,
             )
+        except service.GlobalScanBudgetError:
+            raise _api_error(
+                429,
+                "scan_budget_exhausted",
+                "Scanning is temporarily paused",
+            ) from None
         except ValueError as exc:
             logger.info("Invalid scan request: %s", exc)
             raise _api_error(400, "invalid_scan_request", "Invalid scan request") from None
@@ -542,6 +612,38 @@ def create_app() -> FastAPI:
                 logger.warning("Scan storage unavailable while reading scan status")
         return _scan_detail(scan, object_storage)
 
+    @app.delete("/scans/{scan_id}", status_code=204)
+    def delete_scan(
+        scan_id: str,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> Response:
+        cfg = load_config()
+        object_storage = None
+        if cfg.storage.backend == "r2":
+            object_storage = _storage_for(cfg)
+        try:
+            deleted = service.delete_scan(
+                scan_id,
+                household_id=context.household_id,
+                storage=object_storage,
+            )
+        except service.ActiveScanError:
+            raise _api_error(
+                409,
+                "scan_in_progress",
+                "An active scan cannot be deleted",
+            ) from None
+        except storage.StorageError:
+            logger.exception("Could not delete scan artifacts")
+            raise _api_error(
+                503,
+                "storage_unavailable",
+                "Scan storage is unavailable",
+            ) from None
+        if not deleted:
+            raise _api_error(404, "scan_not_found", f"Scan '{scan_id}' not found")
+        return Response(status_code=204)
+
     @app.post("/scans/{scan_id}/complete", response_model=ScanDetailResponse, status_code=202)
     def complete_scan(
         scan_id: str,
@@ -583,6 +685,12 @@ def create_app() -> FastAPI:
         scan = service.get_scan(scan_id, household_id=context.household_id)
         if scan is None:
             raise _api_error(404, "scan_not_found", f"Scan '{scan_id}' not found")
+        if scan.video_deleted_at is not None:
+            raise _api_error(
+                404,
+                "video_expired",
+                "This video has been removed by the retention policy",
+            )
         cfg = load_config()
         if cfg.storage.backend == "r2":
             object_storage = _storage_for(cfg)
@@ -708,6 +816,43 @@ def create_app() -> FastAPI:
             scan_id=scan_id,
             household_id=context.household_id,
         )
+
+    @app.delete("/households/{household_id}", status_code=204)
+    def delete_household(
+        household_id: str,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> Response:
+        if household_id != context.household_id:
+            raise _api_error(404, "household_not_found", "Household not found")
+        if context.role != "owner":
+            raise _api_error(403, "forbidden", "Only household owners can delete a household")
+        cfg = load_config()
+        object_storage = None
+        if cfg.storage.backend == "r2":
+            object_storage = _storage_for(cfg)
+        try:
+            deleted = service.delete_household(
+                context.household_id,
+                storage=object_storage,
+            )
+        except storage.StorageError:
+            logger.exception("Could not delete household artifacts")
+            raise _api_error(
+                503,
+                "storage_unavailable",
+                "Scan storage is unavailable",
+            ) from None
+        if not deleted:
+            raise _api_error(404, "household_not_found", "Household not found")
+        response = Response(status_code=204)
+        response.delete_cookie(
+            auth.SESSION_COOKIE_NAME,
+            path="/",
+            secure=True,
+            httponly=True,
+            samesite="lax",
+        )
+        return response
 
     @app.post("/households/{household_id}/invites", response_model=InviteResponse)
     def create_household_invite(

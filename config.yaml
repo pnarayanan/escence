@@ -14,6 +14,8 @@ api:
   allowed_tiers: [routine, thorough, reanalyze]
   max_upload_bytes: 78643200  # 75 MB
   daily_scan_limit: 10
+  global_daily_scan_limit: 100
+  global_daily_spend_cap_usd: 10.0
   scanning_enabled: true
 
 worker:
@@ -21,6 +23,10 @@ worker:
   lease_seconds: 180
   max_attempts: 3
   retry_base_seconds: 30
+
+retention:
+  video_days: 30
+  cleanup_interval_seconds: 3600
 
 tiers:
   routine:

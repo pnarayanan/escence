@@ -42,6 +42,7 @@ class ScanSummary(BaseModel):
     tier: ScanTier
     location: StorageLocation | None = None
     video_name: str | None = None
+    video_available: bool = True
     transcript: str | None = None
     warnings: list[str] = Field(default_factory=list)
     error_code: str | None = None

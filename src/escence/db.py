@@ -406,6 +406,7 @@ def _row_to_scan(row: dict) -> ScanRecord:
         transcript=row["transcript"],
         warnings=list(row["warnings"] or []),
         error=row["error"],
+        video_deleted_at=row.get("video_deleted_at"),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -470,9 +471,9 @@ def insert_scan(
         INSERT INTO scans (
             id, household_id, location_id, tier, provider, note, status,
             video_path, raw_response_path, transcript, warnings, error,
-            created_at, updated_at
+            video_deleted_at, created_at, updated_at
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             UUID(scan.scan_id),
@@ -487,6 +488,7 @@ def insert_scan(
             scan.transcript,
             Jsonb(scan.warnings),
             scan.error,
+            scan.video_deleted_at,
             scan.created_at,
             scan.updated_at,
         ),
@@ -514,6 +516,7 @@ def update_scan(
             transcript = %s,
             warnings = %s,
             error = %s,
+            video_deleted_at = %s,
             updated_at = %s
         WHERE id = %s AND household_id = %s
         """,
@@ -528,6 +531,7 @@ def update_scan(
             scan.transcript,
             Jsonb(scan.warnings),
             scan.error,
+            scan.video_deleted_at,
             scan.updated_at,
             UUID(scan.scan_id),
             UUID(household_id),
@@ -571,6 +575,80 @@ def list_scans(conn: psycopg.Connection, household_id: str) -> list[ScanRecord]:
         (UUID(household_id),),
     ).fetchall()
     return [_row_to_scan(row) for row in rows]
+
+
+def list_expired_scan_videos(
+    conn: psycopg.Connection,
+    cutoff: datetime,
+    limit: int = 100,
+) -> list[dict]:
+    """List scans whose videos are past retention and not yet deleted."""
+    rows = conn.execute(
+        "SELECT * FROM list_expired_scan_videos(%s, %s)",
+        (cutoff, limit),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def global_scan_usage_today(conn: psycopg.Connection) -> tuple[int, float]:
+    """Return global UTC-day scan count and estimated model spend."""
+    row = conn.execute("SELECT * FROM global_scan_usage_today()").fetchone()
+    if row is None:
+        return 0, 0.0
+    return int(row["scan_count"]), float(row["estimated_spend_usd"] or 0.0)
+
+
+def delete_scan(
+    conn: psycopg.Connection,
+    household_id: str,
+    scan_id: str,
+) -> bool:
+    """Delete a scan and detach event/item references, keeping inventory state."""
+    conn.execute(
+        """
+        UPDATE items
+        SET last_seen_scan_id = NULL
+        WHERE household_id = %s AND last_seen_scan_id = %s
+        """,
+        (UUID(str(household_id)), UUID(str(scan_id))),
+    )
+    conn.execute(
+        """
+        UPDATE item_events
+        SET scan_id = NULL
+        WHERE household_id = %s AND scan_id = %s
+        """,
+        (UUID(str(household_id)), UUID(str(scan_id))),
+    )
+    cursor = conn.execute(
+        "DELETE FROM scans WHERE household_id = %s AND id = %s",
+        (UUID(str(household_id)), UUID(str(scan_id))),
+    )
+    return cursor.rowcount == 1
+
+
+def delete_household(
+    conn: psycopg.Connection,
+    household_id: str,
+) -> bool:
+    """Delete a household and all cascading household-scoped data."""
+    cursor = conn.execute(
+        "DELETE FROM households WHERE id = %s",
+        (UUID(str(household_id)),),
+    )
+    return cursor.rowcount == 1
+
+
+def delete_user(
+    conn: psycopg.Connection,
+    user_id: str,
+) -> bool:
+    """Delete a user and cascading identities/sessions/memberships."""
+    cursor = conn.execute(
+        "DELETE FROM users WHERE id = %s",
+        (UUID(str(user_id)),),
+    )
+    return cursor.rowcount == 1
 
 
 def upsert_item(

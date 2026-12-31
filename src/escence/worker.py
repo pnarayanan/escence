@@ -9,6 +9,7 @@ import re
 import signal
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -454,10 +455,30 @@ class Worker:
             error=error_text,
         )
 
+    def cleanup_expired_videos(self, now=None) -> int:
+        """Run the video retention cleanup once."""
+        return service.run_retention_cleanup(
+            storage=self._storage,
+            now=now,
+            config=self._config,
+        )
+
     def run(self, stop_event: threading.Event | None = None) -> None:
         """Poll and process jobs until the stop event is set."""
         stop = stop_event or threading.Event()
+        last_cleanup: float | None = None
         while not stop.is_set():
+            now_monotonic = time.monotonic()
+            if (
+                last_cleanup is None
+                or now_monotonic - last_cleanup
+                >= self._config.retention.cleanup_interval_seconds
+            ):
+                try:
+                    self.cleanup_expired_videos()
+                except Exception:
+                    logger.exception("Retention cleanup failed")
+                last_cleanup = now_monotonic
             try:
                 outcome = self.process_next_job()
             except Exception:

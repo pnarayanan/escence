@@ -47,7 +47,16 @@ class ApiConfig(BaseModel):
     allowed_tiers: list[ScanTier] = Field(default_factory=lambda: list(ScanTier))
     max_upload_bytes: int = Field(default=75 * 1024 * 1024, gt=0)
     daily_scan_limit: int = Field(default=10, gt=0)
+    global_daily_scan_limit: int = Field(default=100, gt=0)
+    global_daily_spend_cap_usd: float | None = Field(default=10.0, gt=0)
     scanning_enabled: bool = True
+
+
+class RetentionConfig(BaseModel):
+    """Automatic retention policy for uploaded scan videos."""
+
+    video_days: int = Field(default=30, ge=1)
+    cleanup_interval_seconds: float = Field(default=3600.0, gt=0)
 
 
 class AppConfig(BaseModel):
@@ -58,6 +67,7 @@ class AppConfig(BaseModel):
     fallbacks: dict[str, TierConfig] = Field(default_factory=dict)
     api: ApiConfig = Field(default_factory=ApiConfig)
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
+    retention: RetentionConfig = Field(default_factory=RetentionConfig)
 
 
 def load_dotenv(env_path: str | Path = ".env") -> None:
@@ -105,6 +115,16 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         enabled = scanning_override.strip().lower() not in {"0", "false", "no", "off"}
         cfg = cfg.model_copy(
             update={"api": cfg.api.model_copy(update={"scanning_enabled": enabled})}
+        )
+
+    retention_override = os.environ.get("ESCENCE_VIDEO_RETENTION_DAYS")
+    if retention_override is not None:
+        cfg = cfg.model_copy(
+            update={
+                "retention": cfg.retention.model_copy(
+                    update={"video_days": int(retention_override)}
+                )
+            }
         )
 
     return cfg

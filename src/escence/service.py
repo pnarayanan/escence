@@ -1,6 +1,7 @@
 """Shared application service layer used by the CLI and API."""
 
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -32,10 +33,13 @@ from escence.schemas import (
 )
 from escence.storage import (
     ObjectStorage,
+    StorageError,
     UploadTarget,
     scan_raw_response_key,
     scan_video_key,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_LOCATION_NAME_LENGTH = 60
 
@@ -62,6 +66,10 @@ class ScanUploadNotFoundError(ValueError):
 
 class InvalidUploadError(ValueError):
     """Raised when an uploaded object fails size or content checks."""
+
+
+class GlobalScanBudgetError(ValueError):
+    """Raised when the global daily scan or spend limit is reached."""
 
 
 @dataclass(slots=True)
@@ -161,6 +169,15 @@ def _safe_video_filename(video_name: str) -> str:
     return f"{uuid4().hex[:12]}_{stem or 'upload'}{suffix}"
 
 
+def _check_global_scan_budget(conn: psycopg.Connection, cfg: AppConfig) -> None:
+    daily_count, daily_spend = db.global_scan_usage_today(conn)
+    if daily_count >= cfg.api.global_daily_scan_limit:
+        raise GlobalScanBudgetError("Global daily scan limit reached")
+    cap = cfg.api.global_daily_spend_cap_usd
+    if cap is not None and daily_spend >= cap:
+        raise GlobalScanBudgetError("Global daily spend cap reached")
+
+
 def create_queued_scan(
     *,
     household_id: str,
@@ -174,9 +191,10 @@ def create_queued_scan(
     upload_url_ttl_seconds: int = 900,
     daily_scan_limit: int = 10,
     config_path: str | Path | None = None,
+    config: AppConfig | None = None,
 ) -> tuple[ScanRecord, UploadTarget]:
     """Create an AWAITING_UPLOAD scan and return a short-lived direct upload target."""
-    _load_config(config_path)
+    cfg = config or _load_config(config_path)
     scan_id = str(uuid4())
     created_at = utc_now()
     filename = _safe_video_filename(video_name)
@@ -204,6 +222,7 @@ def create_queued_scan(
         try:
             with db.household_transaction(conn, household_id):
                 db.expire_stale_scans(conn, household_id, upload_url_ttl_seconds)
+                _check_global_scan_budget(conn, cfg)
                 start_of_day = created_at.replace(hour=0, minute=0, second=0, microsecond=0)
                 if db.count_scans_since(conn, household_id, start_of_day) >= daily_scan_limit:
                     raise ScanQuotaExceededError("Daily scan limit reached")
@@ -280,6 +299,220 @@ def load_scan_artifact(
         return None
 
 
+def _scan_artifact_keys(scans: list[ScanRecord]) -> list[str]:
+    keys: list[str] = []
+    for scan in scans:
+        if scan.video_path:
+            keys.append(scan.video_path)
+        if scan.raw_response_path:
+            keys.append(scan.raw_response_path)
+    return keys
+
+
+def _delete_scan_files(
+    scans: list[ScanRecord],
+    cfg: AppConfig,
+    object_storage: ObjectStorage | None,
+) -> None:
+    if cfg.storage.backend == "r2":
+        if object_storage is None:
+            raise StorageError("Scan storage is not configured")
+        for key in _scan_artifact_keys(scans):
+            object_storage.delete(key)
+        return
+    for scan in scans:
+        for raw_path in (scan.video_path, scan.raw_response_path):
+            if raw_path:
+                path = Path(raw_path)
+                if path.is_file():
+                    path.unlink()
+
+
+def delete_scan(
+    scan_id: str,
+    *,
+    household_id: str,
+    storage: ObjectStorage | None = None,
+    config_path: str | Path | None = None,
+) -> bool:
+    """Delete one completed/failed scan and its stored artifacts."""
+    cfg = _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            scan = db.get_scan(conn, household_id, scan_id)
+        if scan is None:
+            return False
+        if scan.status in (
+            ScanStatus.AWAITING_UPLOAD,
+            ScanStatus.QUEUED,
+            ScanStatus.PROCESSING,
+        ):
+            raise ActiveScanError("Active scans cannot be deleted")
+        _delete_scan_files([scan], cfg, storage)
+        with db.household_transaction(conn, household_id):
+            return db.delete_scan(conn, household_id, scan_id)
+    finally:
+        conn.close()
+
+
+def delete_household(
+    household_id: str,
+    *,
+    storage: ObjectStorage | None = None,
+    config_path: str | Path | None = None,
+) -> bool:
+    """Delete a household, all its data, and stored scan artifacts."""
+    cfg = _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            scans = db.list_scans(conn, household_id)
+        _delete_scan_files(scans, cfg, storage)
+        with db.household_transaction(conn, household_id):
+            return db.delete_household(conn, household_id)
+    finally:
+        conn.close()
+
+
+def delete_account(
+    user_id: str,
+    *,
+    household_id: str,
+    storage: ObjectStorage | None = None,
+    config_path: str | Path | None = None,
+) -> bool:
+    """Delete a user account, transferring ownership or deleting sole-member households."""
+    cfg = _load_config(config_path)
+    conn = db.connect()
+    try:
+        memberships: list[dict[str, str]] = []
+        households_to_delete: list[str] = []
+        scans_to_delete: list[ScanRecord] = []
+        with conn.transaction():
+            conn.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
+            conn.execute("SELECT set_config('app.household_id', '', true)")
+            rows = conn.execute(
+                """
+                SELECT household_id, role
+                FROM memberships
+                WHERE user_id = %s
+                """,
+                (user_id,),
+            ).fetchall()
+            memberships = [
+                {"household_id": str(row["household_id"]), "role": row["role"]}
+                for row in rows
+            ]
+            for membership in memberships:
+                hid = membership["household_id"]
+                conn.execute("SELECT set_config('app.household_id', %s, true)", (hid,))
+                other = conn.execute(
+                    """
+                    SELECT count(*) AS count
+                    FROM memberships
+                    WHERE household_id = %s AND user_id <> %s
+                    """,
+                    (hid, user_id),
+                ).fetchone()
+                if int(other["count"]) == 0:
+                    households_to_delete.append(hid)
+                    scans_to_delete.extend(db.list_scans(conn, hid))
+        _delete_scan_files(scans_to_delete, cfg, storage)
+        with conn.transaction():
+            conn.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
+            for hid in households_to_delete:
+                conn.execute("SELECT set_config('app.household_id', %s, true)", (hid,))
+                db.delete_household(conn, hid)
+            for membership in memberships:
+                hid = membership["household_id"]
+                if hid in households_to_delete:
+                    continue
+                conn.execute("SELECT set_config('app.household_id', %s, true)", (hid,))
+                if membership["role"] == "owner":
+                    conn.execute(
+                        """
+                        UPDATE memberships
+                        SET role = 'owner'
+                        WHERE household_id = %s
+                          AND user_id = (
+                              SELECT user_id
+                              FROM memberships
+                              WHERE household_id = %s AND user_id <> %s
+                              ORDER BY created_at ASC, user_id ASC
+                              LIMIT 1
+                          )
+                        """,
+                        (hid, hid, user_id),
+                    )
+                conn.execute(
+                    """
+                    DELETE FROM memberships
+                    WHERE household_id = %s AND user_id = %s
+                    """,
+                    (hid, user_id),
+                )
+            conn.execute("SELECT set_config('app.household_id', '', true)")
+            return db.delete_user(conn, user_id)
+    finally:
+        conn.close()
+
+
+def run_retention_cleanup(
+    *,
+    storage: ObjectStorage | None = None,
+    now=None,
+    batch_size: int = 100,
+    config_path: str | Path | None = None,
+    config: AppConfig | None = None,
+) -> int:
+    """Delete videos older than the retention window and mark them deleted."""
+    cfg = config or _load_config(config_path)
+    cutoff = (now or utc_now()) - timedelta(days=cfg.retention.video_days)
+    conn = db.connect()
+    deleted = 0
+    try:
+        while True:
+            targets = db.list_expired_scan_videos(conn, cutoff, batch_size)
+            if not targets:
+                break
+            progressed = 0
+            for target in targets:
+                scan_id = str(target["scan_id"])
+                household_id = str(target["household_id"])
+                video_path = str(target["video_path"])
+                try:
+                    if cfg.storage.backend == "r2":
+                        if storage is None:
+                            raise StorageError("Scan storage is not configured")
+                        storage.delete(video_path)
+                    else:
+                        path = Path(video_path)
+                        if path.is_file():
+                            path.unlink()
+                except Exception:
+                    logger.exception("Could not delete expired video for scan %s", scan_id)
+                    continue
+                with db.household_transaction(conn, household_id):
+                    scan = db.get_scan(conn, household_id, scan_id)
+                    if scan is not None and scan.video_deleted_at is None:
+                        now_dt = utc_now()
+                        updated = scan.model_copy(
+                            update={
+                                "video_deleted_at": now_dt,
+                                "updated_at": now_dt,
+                            }
+                        )
+                        db.update_scan(conn, household_id, updated)
+                        deleted += 1
+                        progressed += 1
+            if progressed == 0:
+                break
+    finally:
+        conn.close()
+    return deleted
+
+
 def run_scan(
     video_path: Path,
     *,
@@ -323,6 +556,7 @@ def run_scan(
 
     try:
         with db.household_transaction(conn, household_id, user_id):
+            _check_global_scan_budget(conn, cfg)
             db.insert_scan(conn, household_id, record)
 
         with db.household_transaction(conn, household_id, user_id):

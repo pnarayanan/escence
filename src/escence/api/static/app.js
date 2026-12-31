@@ -2,6 +2,8 @@ const authUser = document.getElementById("auth-user");
 const authIdentity = document.getElementById("auth-identity");
 const householdIdEl = document.getElementById("household-id");
 const copyHouseholdIdButton = document.getElementById("copy-household-id");
+const deleteAccountButton = document.getElementById("delete-account-button");
+const deleteHouseholdButton = document.getElementById("delete-household-button");
 const signOutButton = document.getElementById("sign-out-button");
 const inviteSection = document.getElementById("invite-section");
 const inviteForm = document.getElementById("invite-form");
@@ -116,6 +118,7 @@ async function refreshAuth() {
     authIdentity.textContent = currentRole;
     householdIdEl.textContent = currentHouseholdId;
     inviteSection.hidden = currentRole !== "owner";
+    deleteHouseholdButton.hidden = currentRole !== "owner";
     authUser.hidden = false;
     signedOut.hidden = true;
     appContent.hidden = false;
@@ -272,6 +275,21 @@ function renderScans(scans) {
         scan.status === "FAILED"
           ? `<div class="meta scan-error">Scan failed. Please try again.</div>`
           : "";
+      const videoHtml =
+        scan.video_available === false
+          ? `<div class="meta">Video removed after the retention period.</div>`
+          : `
+            <details class="video-preview">
+              <summary>View uploaded video</summary>
+              <video controls preload="metadata" src="${videoUrl}"></video>
+            </details>
+          `;
+      const active = ["AWAITING_UPLOAD", "QUEUED", "PROCESSING"].includes(scan.status);
+      const deleteHtml = active
+        ? ""
+        : `<div class="scan-actions">
+            <button type="button" class="small danger" data-delete-scan="${escapeHtml(scan.scan_id)}">Delete scan</button>
+          </div>`;
       return `
         <details class="scan-row ${scan.status === "FAILED" ? "failed" : ""}">
           <summary class="scan-summary">
@@ -285,10 +303,8 @@ function renderScans(scans) {
             <div class="meta">tier ${escapeHtml(scan.tier)}</div>
             ${errorHtml}
             ${warningsBlock(scan.warnings)}
-            <details class="video-preview">
-              <summary>View uploaded video</summary>
-              <video controls preload="metadata" src="${videoUrl}"></video>
-            </details>
+            ${videoHtml}
+            ${deleteHtml}
           </div>
         </details>
       `;
@@ -580,6 +596,29 @@ scanForm.addEventListener("submit", async (event) => {
 
 refreshButton.addEventListener("click", refresh);
 
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-delete-scan]");
+  if (!button || actionBusy) {
+    return;
+  }
+  if (!window.confirm("Delete this scan and its stored video/model data? Inventory items will stay.")) {
+    return;
+  }
+  const scanId = button.dataset.deleteScan;
+  actionBusy = true;
+  button.disabled = true;
+  try {
+    await api(`/scans/${encodeURIComponent(scanId)}`, { method: "DELETE" });
+    await refresh();
+  } catch (error) {
+    scanStatus.textContent = `Could not delete scan: ${error.message}`;
+    scanStatus.className = "status error visible";
+  } finally {
+    actionBusy = false;
+    button.disabled = false;
+  }
+});
+
 async function copyText(value, button, input = null) {
   if (!value) {
     return;
@@ -673,6 +712,47 @@ inviteForm.addEventListener("submit", async (event) => {
   } finally {
     inviteButton.disabled = false;
     inviteButton.textContent = "Generate invite";
+  }
+});
+
+async function confirmDestructiveAction(message) {
+  const answer = window.prompt(`${message}\n\nType DELETE to confirm.`);
+  return answer === "DELETE";
+}
+
+deleteAccountButton.addEventListener("click", async () => {
+  const confirmed = await confirmDestructiveAction(
+    "Delete your account permanently? If you are the only household member, the household and all its data will also be deleted."
+  );
+  if (!confirmed) {
+    return;
+  }
+  deleteAccountButton.disabled = true;
+  try {
+    await api("/auth/account", { method: "DELETE" });
+    window.location = "/";
+  } catch (error) {
+    window.alert(`Could not delete account: ${error.message}`);
+    deleteAccountButton.disabled = false;
+  }
+});
+
+deleteHouseholdButton.addEventListener("click", async () => {
+  const confirmed = await confirmDestructiveAction(
+    "Delete the entire household and all inventory, scans, videos, and model data? This cannot be undone."
+  );
+  if (!confirmed) {
+    return;
+  }
+  deleteHouseholdButton.disabled = true;
+  try {
+    await api(`/households/${encodeURIComponent(currentHouseholdId)}`, {
+      method: "DELETE",
+    });
+    window.location = "/";
+  } catch (error) {
+    window.alert(`Could not delete household: ${error.message}`);
+    deleteHouseholdButton.disabled = false;
   }
 });
 
