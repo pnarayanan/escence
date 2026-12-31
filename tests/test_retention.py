@@ -91,6 +91,13 @@ def test_privacy_page_readiness_and_health_are_public() -> None:
     assert "30 days" in privacy.text
     assert "contact@escence.app" in privacy.text
 
+    terms = client.get("/terms")
+    assert terms.status_code == 200
+    assert "Terms of Service" in terms.text
+    assert "Acceptable use" in terms.text
+    assert "AI output and food safety" in terms.text
+    assert 'href="/privacy"' in terms.text
+
 
 def test_global_scan_budget_pauses_new_scans(
     tmp_path: Path,

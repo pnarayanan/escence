@@ -252,7 +252,9 @@ def test_web_ui_is_served() -> None:
     assert 'id="auth-dialog"' in index.text
     assert "Continue with Google" in index.text
     assert "/static/auth-modal.js" in index.text
+    assert 'href="/terms"' in index.text
     assert 'href="/privacy"' in index.text
+    assert "By continuing, you agree" in index.text
     assert "mailto:contact@escence.app" in index.text
 
     script = client.get("/static/app.js")
@@ -277,7 +279,9 @@ def test_landing_page_served_on_apex_host() -> None:
     assert ">Log in</a>" in landing.text
     assert 'id="auth-dialog"' in landing.text
     assert "/static/auth-modal.js" in landing.text
+    assert 'href="/terms"' in landing.text
     assert 'href="/privacy"' in landing.text
+    assert "By continuing, you agree" in landing.text
     assert "mailto:contact@escence.app" in landing.text
 
     app_client = TestClient(create_app(), base_url="https://app.escence.app")

@@ -18,6 +18,7 @@ EXPECTED_ROUTES = {
     ("GET", "/"),
     ("GET", "/auth/needs-invite"),
     ("GET", "/privacy"),
+    ("GET", "/terms"),
     ("GET", "/health"),
     ("GET", "/ready"),
     ("GET", "/auth/login"),

@@ -264,6 +264,10 @@ def create_app() -> FastAPI:
     def privacy() -> FileResponse:
         return FileResponse(_STATIC_DIR / "privacy.html")
 
+    @app.get("/terms", include_in_schema=False)
+    def terms() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "terms.html")
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}

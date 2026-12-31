@@ -31,7 +31,7 @@ Early prototype. The tested path currently includes:
 - Direct browser uploads to private Cloudflare R2 in hosted/queue mode, with presigned upload/download URLs
 - Video retention cleanup (30 days by default), plus scan, account, and household deletion including R2 artifacts
 - Global daily scan/spend cap, per-household daily quota, and readiness endpoint
-- Plain-language privacy page served at `/privacy`
+- Plain-language privacy and terms pages served at `/privacy` and `/terms`, linked from auth and footers
 - Offline tests, Ruff checks, and GitHub Actions CI
 - Docker image and Render Blueprint for web + worker + Postgres; hosted scanning can be enabled after configuring the R2 bucket and secrets
 
@@ -210,6 +210,7 @@ Authenticated data endpoints:
 - `DELETE /households/{household_id}` — owner deletes the household, data, and stored artifacts
 - `DELETE /auth/account` — delete the signed-in account, transferring ownership or removing sole-member households
 - `GET /privacy` — public plain-language privacy page
+- `GET /terms` — public plain-language terms of service
 - `GET /health` — public process health check
 - `GET /ready` — public readiness check (verifies database connectivity)
 
