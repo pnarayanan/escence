@@ -703,10 +703,23 @@ def delete_household(
     conn: psycopg.Connection,
     household_id: str,
 ) -> bool:
-    """Delete a household and all cascading household-scoped data."""
+    """Delete a household and all household-scoped data in FK-safe order."""
+    household_uuid = UUID(str(household_id))
+    conn.execute(
+        "UPDATE items SET last_seen_scan_id = NULL WHERE household_id = %s",
+        (household_uuid,),
+    )
+    conn.execute("DELETE FROM item_events WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM usage_log WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM jobs WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM invites WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM items WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM scans WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM locations WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM memberships WHERE household_id = %s", (household_uuid,))
     cursor = conn.execute(
         "DELETE FROM households WHERE id = %s",
-        (UUID(str(household_id)),),
+        (household_uuid,),
     )
     return cursor.rowcount == 1
 

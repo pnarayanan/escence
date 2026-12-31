@@ -528,6 +528,14 @@ def delete_account(
                     )
                 conn.execute(
                     """
+                    UPDATE item_events
+                    SET user_id = NULL
+                    WHERE household_id = %s AND user_id = %s
+                    """,
+                    (hid, user_id),
+                )
+                conn.execute(
+                    """
                     DELETE FROM memberships
                     WHERE household_id = %s AND user_id = %s
                     """,

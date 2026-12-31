@@ -40,6 +40,7 @@ def _insert_completed_scan(
     *,
     created_at=None,
     with_item: bool = False,
+    actor_user_id: str | None = None,
 ) -> tuple[ScanRecord, str, str]:
     scan_id = str(uuid4())
     video_key = scan_video_key(household_id, scan_id, "clip.mp4")
@@ -76,6 +77,7 @@ def _insert_completed_scan(
                 ItemStatus.PRESENT,
                 reason="scan",
                 scan_id=scan_id,
+                user_id=actor_user_id,
             )
     return scan, video_key, raw_key
 
@@ -253,6 +255,8 @@ def test_delete_household_requires_owner_and_removes_artifacts(
         admin_conn,
         household["household_id"],
         fake_storage,
+        with_item=True,
+        actor_user_id=household["user_id"],
     )
     member_id = str(uuid4())
     admin_conn.execute(
@@ -298,6 +302,8 @@ def test_delete_account_sole_member_deletes_household_and_artifacts(
         admin_conn,
         household["household_id"],
         fake_storage,
+        with_item=True,
+        actor_user_id=household["user_id"],
     )
 
     deleted = service.delete_account(
@@ -317,6 +323,42 @@ def test_delete_account_sole_member_deletes_household_and_artifacts(
         "SELECT 1 FROM users WHERE id = %s",
         (household["user_id"],),
     ).fetchone() is None
+
+
+def test_delete_account_endpoint_removes_household_data_and_cookie(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    admin_conn,
+    make_household,
+    make_client,
+    fake_storage,
+) -> None:
+    _configure_queue_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(storage, "get_storage", lambda _cfg: fake_storage)
+    household = make_household(house_name="Delete account API")
+    _scan, video_key, raw_key = _insert_completed_scan(
+        admin_conn,
+        household["household_id"],
+        fake_storage,
+        with_item=True,
+        actor_user_id=household["user_id"],
+    )
+    client = make_client(household["user_id"])
+
+    response = client.delete("/auth/account")
+
+    assert response.status_code == 204
+    assert video_key not in fake_storage.objects
+    assert raw_key not in fake_storage.objects
+    assert admin_conn.execute(
+        "SELECT 1 FROM households WHERE id = %s",
+        (household["household_id"],),
+    ).fetchone() is None
+    assert admin_conn.execute(
+        "SELECT 1 FROM users WHERE id = %s",
+        (household["user_id"],),
+    ).fetchone() is None
+    assert client.get("/auth/me").status_code == 401
 
 
 def test_delete_account_owner_promotes_remaining_member_and_keeps_household(
@@ -344,6 +386,8 @@ def test_delete_account_owner_promotes_remaining_member_and_keeps_household(
         admin_conn,
         household["household_id"],
         fake_storage,
+        with_item=True,
+        actor_user_id=household["user_id"],
     )
 
     deleted = service.delete_account(
