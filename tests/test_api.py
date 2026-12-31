@@ -286,7 +286,7 @@ def test_landing_page_served_on_apex_host() -> None:
     apex = TestClient(create_app(), base_url="https://escence.app")
     landing = apex.get("/")
     assert landing.status_code == 200
-    assert "Know what you have. Waste less." in landing.text
+    assert "Stay on top of your kitchen. Waste less." in landing.text
     assert "https://app.escence.app/" in landing.text
     assert ">Sign up</a>" in landing.text
     assert ">Log in</a>" in landing.text
