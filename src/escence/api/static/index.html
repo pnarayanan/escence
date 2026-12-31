@@ -17,7 +17,6 @@
             <span>escence</span>
           </a>
           <div class="auth-bar">
-            <a id="sign-in-link" class="button-link" href="#signed-out">Log in</a>
             <details id="auth-user" class="account-menu" hidden>
               <summary>Account</summary>
               <div class="account-menu-panel">
@@ -48,10 +47,10 @@
             Escence turns short video pans of your fridge, freezer, and pantry
             into a clear inventory with expiry dates and useful next steps.
           </p>
-          <a class="google-btn" href="/auth/login">
-            <img class="google-g" src="/static/google-g.svg" alt="">
-            <span>Continue with Google</span>
-          </a>
+          <div class="hero-actions">
+            <a class="btn primary" href="/auth/login" data-auth-intent="login">Log in</a>
+            <a class="btn secondary" href="/auth/login" data-auth-intent="signup">Sign up</a>
+          </div>
           <p class="small-note">
             Escence is currently invite-only. New here? Open the invite link from your email.
           </p>
@@ -216,6 +215,25 @@
       </div>
     </footer>
 
+    <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-dialog-title">
+      <div class="auth-dialog-card">
+        <button type="button" class="auth-dialog-close" data-close-auth aria-label="Close">×</button>
+        <div class="brand brand-dark auth-dialog-brand">
+          <img class="brand-mark" src="/static/mark.svg" alt="">
+          <span>escence</span>
+        </div>
+        <p class="eyebrow" id="auth-dialog-eyebrow">Welcome back</p>
+        <h2 id="auth-dialog-title">Log in to Escence</h2>
+        <p class="lede" id="auth-dialog-copy">Use your Google account to continue.</p>
+        <a class="google-btn auth-dialog-google" id="auth-dialog-continue" href="/auth/login">
+          <img class="google-g" src="/static/google-g.svg" alt="">
+          <span>Continue with Google</span>
+        </a>
+        <p class="small-note">Escence is invite-only. Use the Google account that received your invite.</p>
+      </div>
+    </dialog>
+
+    <script src="/static/auth-modal.js"></script>
     <script src="/static/app.js"></script>
   </body>
 </html>

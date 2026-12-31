@@ -1,4 +1,3 @@
-const signInLink = document.getElementById("sign-in-link");
 const authUser = document.getElementById("auth-user");
 const authIdentity = document.getElementById("auth-identity");
 const householdIdEl = document.getElementById("household-id");
@@ -118,7 +117,6 @@ async function refreshAuth() {
     householdIdEl.textContent = currentHouseholdId;
     inviteSection.hidden = currentRole !== "owner";
     authUser.hidden = false;
-    signInLink.hidden = true;
     signedOut.hidden = true;
     appContent.hidden = false;
     return true;
@@ -128,7 +126,6 @@ async function refreshAuth() {
       scanStatus.className = "status error visible";
     }
     authUser.hidden = true;
-    signInLink.hidden = false;
     signedOut.hidden = false;
     appContent.hidden = true;
     return false;

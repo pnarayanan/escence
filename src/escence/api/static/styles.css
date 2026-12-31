@@ -299,6 +299,79 @@ h3 {
   flex-shrink: 0;
 }
 
+.auth-dialog {
+  width: min(430px, calc(100% - 2rem));
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 30px 90px rgb(8 31 27 / 38%);
+}
+
+.auth-dialog::backdrop {
+  background: rgb(10 35 31 / 58%);
+  backdrop-filter: blur(5px);
+}
+
+.auth-dialog-card {
+  position: relative;
+  display: grid;
+  gap: 0.7rem;
+  padding: 1.8rem;
+}
+
+.auth-dialog-close {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.8rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card-soft);
+  color: var(--ink-soft);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.auth-dialog-close:hover {
+  background: var(--accent-soft);
+}
+
+.auth-dialog-brand {
+  margin-bottom: 0.4rem;
+}
+
+.auth-dialog .eyebrow {
+  margin: 0;
+}
+
+.auth-dialog h2 {
+  margin: 0;
+  font-size: clamp(1.6rem, 4vw, 2rem);
+}
+
+.auth-dialog .lede {
+  margin: 0;
+  font-size: 0.94rem;
+}
+
+.auth-dialog-google {
+  width: 100%;
+  min-height: 2.8rem;
+  margin: 0.45rem 0 0.1rem;
+}
+
+.auth-dialog .small-note {
+  margin: 0;
+  text-align: center;
+}
+
 .app-tagline {
   margin-top: 2rem;
   max-width: 38rem;

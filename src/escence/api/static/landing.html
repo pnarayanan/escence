@@ -19,7 +19,7 @@
         <nav class="landing-links" aria-label="Main navigation">
           <a href="#how-it-works">How it works</a>
           <a href="#principles">Design</a>
-          <a class="btn primary small" href="https://app.escence.app/">Log in</a>
+          <a class="btn primary small" href="https://app.escence.app/auth/login" data-auth-intent="login">Log in</a>
         </nav>
       </div>
     </header>
@@ -34,8 +34,8 @@
             what’s already there—before it gets lost at the back of the fridge.
           </p>
           <div class="hero-actions">
-            <a class="btn primary" href="https://app.escence.app/">Sign up</a>
-            <a class="btn secondary" href="https://app.escence.app/">Log in</a>
+            <a class="btn primary" href="https://app.escence.app/auth/login" data-auth-intent="signup">Sign up</a>
+            <a class="btn secondary" href="https://app.escence.app/auth/login" data-auth-intent="login">Log in</a>
           </div>
           <p class="small-note">
             Built as a practical, inspectable tool—not a black box.
@@ -156,8 +156,8 @@
           <h2>Open your kitchen’s inventory.</h2>
         </div>
         <div class="landing-cta-actions">
-          <a class="btn primary" href="https://app.escence.app/">Sign up</a>
-          <a class="btn secondary" href="https://app.escence.app/">Log in</a>
+          <a class="btn primary" href="https://app.escence.app/auth/login" data-auth-intent="signup">Sign up</a>
+          <a class="btn secondary" href="https://app.escence.app/auth/login" data-auth-intent="login">Log in</a>
         </div>
       </section>
     </main>
@@ -168,5 +168,25 @@
         <a href="mailto:contact@escence.app">contact@escence.app</a>
       </div>
     </footer>
+
+    <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-dialog-title">
+      <div class="auth-dialog-card">
+        <button type="button" class="auth-dialog-close" data-close-auth aria-label="Close">×</button>
+        <div class="brand brand-dark auth-dialog-brand">
+          <img class="brand-mark" src="/static/mark.svg" alt="">
+          <span>escence</span>
+        </div>
+        <p class="eyebrow" id="auth-dialog-eyebrow">Welcome back</p>
+        <h2 id="auth-dialog-title">Log in to Escence</h2>
+        <p class="lede" id="auth-dialog-copy">Use your Google account to continue.</p>
+        <a class="google-btn auth-dialog-google" id="auth-dialog-continue" href="https://app.escence.app/auth/login">
+          <img class="google-g" src="/static/google-g.svg" alt="">
+          <span>Continue with Google</span>
+        </a>
+        <p class="small-note">Escence is invite-only. Use the Google account that received your invite.</p>
+      </div>
+    </dialog>
+
+    <script src="/static/auth-modal.js"></script>
   </body>
 </html>

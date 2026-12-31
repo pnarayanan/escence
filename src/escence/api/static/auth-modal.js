@@ -1,0 +1,69 @@
+(() => {
+  const dialog = document.getElementById("auth-dialog");
+  if (!dialog) {
+    return;
+  }
+  const eyebrow = document.getElementById("auth-dialog-eyebrow");
+  const title = document.getElementById("auth-dialog-title");
+  const copy = document.getElementById("auth-dialog-copy");
+  const continueLink = document.getElementById("auth-dialog-continue");
+  if (!eyebrow || !title || !copy || !continueLink) {
+    return;
+  }
+
+  const landingHosts = new Set(["escence.app", "www.escence.app"]);
+  const authBase = landingHosts.has(window.location.hostname)
+    ? "https://app.escence.app"
+    : "";
+  continueLink.href = `${authBase}/auth/login`;
+
+  const content = {
+    login: {
+      eyebrow: "Welcome back",
+      title: "Log in to Escence",
+      copy: "Use your Google account to continue.",
+    },
+    signup: {
+      eyebrow: "Private beta",
+      title: "Sign up for Escence",
+      copy: "Continue with the Google account that received your invite.",
+    },
+  };
+
+  function openDialog(intent) {
+    const chosen = content[intent] || content.login;
+    eyebrow.textContent = chosen.eyebrow;
+    title.textContent = chosen.title;
+    copy.textContent = chosen.copy;
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+  }
+
+  function closeDialog() {
+    if (typeof dialog.close === "function") {
+      dialog.close();
+    } else {
+      dialog.removeAttribute("open");
+    }
+  }
+
+  document.querySelectorAll("[data-auth-intent]").forEach((trigger) => {
+    trigger.addEventListener("click", (event) => {
+      event.preventDefault();
+      openDialog(trigger.dataset.authIntent);
+    });
+  });
+
+  dialog.querySelectorAll("[data-close-auth]").forEach((closeButton) => {
+    closeButton.addEventListener("click", closeDialog);
+  });
+
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) {
+      closeDialog();
+    }
+  });
+})();

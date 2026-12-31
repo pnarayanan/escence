@@ -249,13 +249,18 @@ def test_web_ui_is_served() -> None:
     assert 'id="household-id"' in index.text
     assert 'id="invite-form"' in index.text
     assert "/static/google-g.svg" in index.text
+    assert 'id="auth-dialog"' in index.text
     assert "Continue with Google" in index.text
+    assert "/static/auth-modal.js" in index.text
     assert "mailto:contact@escence.app" in index.text
 
     script = client.get("/static/app.js")
     assert script.status_code == 200
     assert "/inventory" in script.text
     assert "/invites" in script.text
+    modal_script = client.get("/static/auth-modal.js")
+    assert modal_script.status_code == 200
+    assert "showModal" in modal_script.text
 
     styles = client.get("/static/styles.css")
     assert styles.status_code == 200
@@ -269,6 +274,8 @@ def test_landing_page_served_on_apex_host() -> None:
     assert "https://app.escence.app/" in landing.text
     assert ">Sign up</a>" in landing.text
     assert ">Log in</a>" in landing.text
+    assert 'id="auth-dialog"' in landing.text
+    assert "/static/auth-modal.js" in landing.text
     assert "mailto:contact@escence.app" in landing.text
 
     app_client = TestClient(create_app(), base_url="https://app.escence.app")
