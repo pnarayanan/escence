@@ -18,9 +18,16 @@ class _FakeOAuthClient:
     def __init__(self, claims: dict) -> None:
         self.claims = claims
         self.redirect_uri: str | None = None
+        self.authorize_kwargs: dict = {}
 
-    async def authorize_redirect(self, request, redirect_uri: str) -> RedirectResponse:
+    async def authorize_redirect(
+        self,
+        request,
+        redirect_uri: str,
+        **kwargs,
+    ) -> RedirectResponse:
         self.redirect_uri = redirect_uri
+        self.authorize_kwargs = kwargs
         return RedirectResponse("/auth/callback", status_code=303)
 
     async def authorize_access_token(self, request) -> dict:
@@ -62,6 +69,7 @@ def test_oidc_login_claims_new_household_invite_and_logout(
     login = client.get("/auth/login", params={"invite": invite_token})
     assert login.status_code == 303
     assert login.headers["location"] == "/auth/callback"
+    assert app.state.oauth_client.authorize_kwargs["prompt"] == "select_account"
 
     callback = client.get("/auth/callback")
     assert callback.status_code == 303
@@ -94,7 +102,11 @@ def test_oidc_login_without_invite_shows_needs_invite() -> None:
     assert callback.status_code == 303
     assert callback.headers["location"].startswith("/auth/needs-invite")
     assert auth.SESSION_COOKIE_NAME not in client.cookies
-    assert "You need an invite" in client.get("/auth/needs-invite").text
+    needs_invite = client.get("/auth/needs-invite")
+    assert "You need an invite" in needs_invite.text
+    assert "Sign in with Google" in needs_invite.text
+    assert 'action="/auth/logout"' in needs_invite.text
+    assert "/static/google-g.svg" in needs_invite.text
 
 
 def test_production_disables_docs(monkeypatch: pytest.MonkeyPatch) -> None:

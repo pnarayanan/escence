@@ -268,7 +268,11 @@ def create_app() -> FastAPI:
         else:
             request.session.pop("invite_token", None)
         redirect_uri = f"{_request_origin(request)}/auth/callback"
-        return await client.authorize_redirect(request, redirect_uri)
+        return await client.authorize_redirect(
+            request,
+            redirect_uri,
+            prompt="select_account",
+        )
 
     @app.get("/auth/callback", name="auth_callback")
     async def auth_callback(request: Request) -> RedirectResponse:

@@ -248,6 +248,8 @@ def test_web_ui_is_served() -> None:
     assert 'id="new-location-input"' in index.text
     assert 'id="household-id"' in index.text
     assert 'id="invite-form"' in index.text
+    assert "/static/google-g.svg" in index.text
+    assert "Sign in with Google" in index.text
     assert "mailto:contact@escence.app" in index.text
 
     script = client.get("/static/app.js")

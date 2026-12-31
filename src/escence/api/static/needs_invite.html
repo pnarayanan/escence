@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#16453f">
     <title>Escence — Invite required</title>
+    <link rel="icon" type="image/svg+xml" href="/static/mark.svg">
     <link rel="stylesheet" href="/static/styles.css">
   </head>
   <body class="app-page">
@@ -21,8 +22,18 @@
           valid invite link, then try signing in again.
         </p>
         <div class="hero-actions">
-          <a class="btn primary" href="/auth/login">Sign in again</a>
+          <a class="google-btn" href="/auth/login">
+            <img class="google-g" src="/static/google-g.svg" alt="">
+            <span>Sign in with Google</span>
+          </a>
+          <form method="post" action="/auth/logout">
+            <button type="submit" class="btn secondary">Sign out</button>
+          </form>
         </div>
+        <p class="small-note">
+          Trying a different Google account? Sign out, then sign in with the account
+          that received the invite.
+        </p>
       </section>
     </main>
   </body>
