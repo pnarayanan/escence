@@ -104,7 +104,7 @@ def test_oidc_login_without_invite_shows_needs_invite() -> None:
     assert auth.SESSION_COOKIE_NAME not in client.cookies
     needs_invite = client.get("/auth/needs-invite")
     assert "You need an invite" in needs_invite.text
-    assert "Sign in with Google" in needs_invite.text
+    assert "Continue with Google" in needs_invite.text
     assert 'action="/auth/logout"' in needs_invite.text
     assert "/static/google-g.svg" in needs_invite.text
 
