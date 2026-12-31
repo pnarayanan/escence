@@ -21,6 +21,8 @@ Early prototype. The tested path currently includes:
 - Google OIDC sign-in, hashed server-side sessions, invite-only onboarding, and owner join invites
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with whole-word shelf-life matching, per-storage estimates (fridge/freezer/pantry/counter), and label-date preservation
+- Self-updating inventory: forgotten-ID matching, partial-scan protection, careful automatic `CONSUMED` after spaced misses, 7-day undo, expired-item “Used or tossed?” questions, restock detection, and storage moves
+- Today-first web UI with use-first list, questions/undo, shared shopping list with share/copy, compact scan, and Kitchen grouped by location
 - Household timezone-aware expiry/digest/quota dates; plain grocery item naming fields and cleaner inventory display
 - Shared service layer for scan execution, household locations, inventory, resolution, and daily digest
 - Local FastAPI endpoints for scans, locations, inventory, resolution, digest, and usage
@@ -176,12 +178,13 @@ uv run python -m escence.api
 # Interactive docs: http://127.0.0.1:8000/docs
 ```
 
-The web UI supports phone video capture/upload, a household-aware storage-location
-picker with inline add-location support and location types, inventory grouped into
-per-location sections with friendly expiry wording and collapsed unidentified items,
-household timezone settings, a collapsed scan-history panel with per-scan details
-and uploaded-video preview, a daily `UNSEEN` / expiring-soon check, and per-item
-`Still here`, `Consumed`, and `Wasted` actions. Signed-out visitors see a sign-in prompt; the
+The web UI opens on **Today** with up to five things to use first, pending questions
+and undo prompts for automatic changes, followed by a shared **Shopping list**,
+a compact **Scan** action, and **Kitchen** inventory grouped by location and sorted
+by use-by date. Invites, household ID, timezone, and scan history live under
+**Account**. Inventory allows per-item `Still here`, `Consumed`, `Wasted`, and undo
+of automatic scan resolutions; unidentified items are collapsed and excluded from
+reminders and shopping suggestions. Signed-out visitors see a sign-in prompt; the
 apex host (`escence.app`) serves the public landing page while
 `app.escence.app` serves the application.
 
@@ -206,9 +209,12 @@ Authenticated data endpoints:
 - `GET /locations` — list the household's configured storage locations and kinds
 - `POST /locations` — add a household location (`{"name": "Garage freezer", "kind": "freezer"}`; name normalized to snake_case)
 - `PATCH /households/{household_id}/timezone` — owner sets the household IANA timezone (`auto: true` lets first sign-in detection replace UTC)
-- `GET /digest` — daily `UNSEEN` / soon-to-expire summary, optional `?horizon_days=3`
-- `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date
-- `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses
+- `GET /digest` — daily `UNSEEN`, soon-to-expire, auto-resolved, and pending-question summary, optional `?horizon_days=3`
+- `GET /shopping-list` — shared household open shopping-list entries
+- `POST /shopping-list` — add a manual shopping entry (`{"name": "Oat milk"}`)
+- `PATCH /shopping-list/{item_id}` — mark an entry `purchased` or `dismissed`
+- `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date; adds automatic shopping suggestions unless leftovers/unidentified
+- `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses; also undoes an automatic scan resolution
 - `GET /usage` — usage telemetry, optional `?scan_id=...`
 - `POST /households/{household_id}/invites` — owner creates a join-household invite
 - `DELETE /scans/{scan_id}` — delete a completed/failed scan and its stored artifacts; inventory stays

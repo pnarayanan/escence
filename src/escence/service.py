@@ -16,21 +16,25 @@ from escence.adapters.base import ScanAdapter
 from escence.adapters.registry import build_adapter, resolve_tier_config
 from escence.config import AppConfig, load_config, load_dotenv
 from escence.diff_engine import process_scan
+from escence.presets import lookup_preset
 from escence.schemas import (
     Digest,
     InventoryItem,
+    ItemAmountLeft,
     ItemStatus,
+    ResolvedBy,
     ScanArtifact,
     ScanRecord,
     ScanRequest,
     ScanResult,
     ScanStatus,
     ScanTier,
+    ShoppingListItem,
+    ShoppingStatus,
     StorageKind,
     StorageLocation,
     UsageLog,
     normalize_location_name,
-    today_utc,
     utc_now,
 )
 from escence.storage import (
@@ -243,9 +247,7 @@ def create_location(
 def _safe_video_filename(video_name: str) -> str:
     original = Path(video_name or "upload.mp4").name
     suffix = Path(original).suffix.lower()
-    stem = "".join(
-        char if char.isalnum() or char in "._-" else "_" for char in Path(original).stem
-    )
+    stem = "".join(char if char.isalnum() or char in "._-" else "_" for char in Path(original).stem)
     return f"{uuid4().hex[:12]}_{stem or 'upload'}{suffix}"
 
 
@@ -380,6 +382,226 @@ def load_scan_artifact(
         return None
 
 
+def _shopping_name_key(name: str) -> tuple[str, str]:
+    display = " ".join(name.split())
+    normalized = normalize_location_name(display)
+    return display, normalized
+
+
+def _should_suggest_shopping(name: str, identified: bool) -> bool:
+    if not identified:
+        return False
+    preset = lookup_preset(name)
+    canonical = (preset.name if preset is not None else name).lower()
+    return "leftover" not in canonical
+
+
+def _suggest_shopping(
+    conn: psycopg.Connection,
+    household_id: str,
+    name: str,
+    *,
+    identified: bool = True,
+    source_item_id: str | None = None,
+    last_outcome: str | None = None,
+    manual: bool = False,
+) -> ShoppingListItem | None:
+    if not manual and not _should_suggest_shopping(name, identified):
+        return None
+    display, normalized = _shopping_name_key(name)
+    if not normalized:
+        return None
+    existing = db.get_open_shopping_item(conn, household_id, normalized)
+    if existing is not None:
+        return existing
+    if not manual and db.was_shopping_dismissed_since(
+        conn,
+        household_id,
+        normalized,
+        utc_now() - timedelta(days=14),
+    ):
+        return None
+    return db.insert_shopping_item(
+        conn,
+        household_id,
+        name=display,
+        normalized_name=normalized,
+        source_item_id=source_item_id,
+        last_outcome=last_outcome,
+    )
+
+
+def _clear_shopping_for_names(
+    conn: psycopg.Connection,
+    household_id: str,
+    names: list[str],
+) -> None:
+    seen: set[str] = set()
+    for name in names:
+        _, normalized = _shopping_name_key(name)
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            db.delete_open_shopping_for_name(conn, household_id, normalized)
+
+
+def apply_scan_to_inventory(
+    conn: psycopg.Connection,
+    *,
+    household_id: str,
+    scan: ScanRecord,
+    result: ScanResult,
+    location_kind: StorageKind,
+    location_kinds: dict[str, StorageKind],
+    today: date,
+    now: datetime | None = None,
+) -> tuple[ScanResult, list[InventoryItem]]:
+    """Apply one scan result to inventory, events, and shopping list in a transaction.
+
+    Callers must have an active household RLS transaction and must persist scan
+    status/job completion separately.
+    """
+    latest_items = db.list_items(conn, household_id)
+    latest_by_id = {item.id: item for item in latest_items}
+    protected_ids = {
+        item.id
+        for item in latest_items
+        if item.last_user_action_at is not None and item.last_user_action_at > scan.created_at
+    }
+    protected_labels = {latest_by_id[item_id].label for item_id in protected_ids}
+    scan_result = result
+    if protected_labels:
+        scan_result = result.model_copy(
+            update={
+                "observations": [
+                    obs for obs in result.observations if obs.item_id not in protected_labels
+                ]
+            }
+        )
+    if scan.location is None:
+        raise ValueError("Scan has no storage location")
+    diff = process_scan(
+        latest_items,
+        scan_result,
+        scan.scan_id,
+        location=scan.location,
+        location_kind=location_kind,
+        location_kinds=location_kinds,
+        today=today,
+        now=now,
+    )
+    final_items: list[InventoryItem] = []
+    changed_pairs: list[tuple[InventoryItem | None, InventoryItem]] = []
+    for item in diff.items:
+        if item.id in protected_ids:
+            final_items.append(latest_by_id[item.id])
+            continue
+        final_items.append(item)
+        previous = latest_by_id.get(item.id)
+        if previous is None or previous.model_dump() != item.model_dump():
+            db.upsert_item(conn, household_id, item)
+            db.insert_item_event(
+                conn,
+                household_id,
+                item.id,
+                item.status,
+                old_status=previous.status if previous else None,
+                reason="scan",
+                scan_id=scan.scan_id,
+            )
+            changed_pairs.append((previous, item))
+
+    _clear_shopping_for_names(conn, household_id, diff.shopping_clear_names)
+    for previous, item in changed_pairs:
+        if previous is not None and previous.status not in (
+            ItemStatus.CONSUMED,
+            ItemStatus.WASTED,
+        ):
+            if item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED):
+                _suggest_shopping(
+                    conn,
+                    household_id,
+                    item.name,
+                    identified=item.identified,
+                    source_item_id=item.id,
+                    last_outcome="wasted" if item.status is ItemStatus.WASTED else "used",
+                )
+            elif (
+                previous.amount_left is not ItemAmountLeft.LOW
+                and item.amount_left is ItemAmountLeft.LOW
+            ):
+                _suggest_shopping(
+                    conn,
+                    household_id,
+                    item.name,
+                    identified=item.identified,
+                    source_item_id=item.id,
+                    last_outcome="low",
+                )
+    updated_result = result.model_copy(update={"warnings": [*result.warnings, *diff.warnings]})
+    return updated_result, final_items
+
+
+def list_shopping_items(
+    *,
+    household_id: str,
+    statuses: tuple[ShoppingStatus, ...] = (ShoppingStatus.OPEN,),
+    config_path: str | Path | None = None,
+) -> list[ShoppingListItem]:
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            return db.list_shopping_items(conn, household_id, statuses=statuses)
+    finally:
+        conn.close()
+
+
+def add_shopping_item(
+    name: str,
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> ShoppingListItem:
+    cleaned = " ".join(name.split())
+    if not cleaned:
+        raise ValueError("Shopping item name is required")
+    if len(cleaned) > 80:
+        raise ValueError("Shopping item name is too long")
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            created = _suggest_shopping(
+                conn,
+                household_id,
+                cleaned,
+                manual=True,
+            )
+            if created is None:
+                raise ValueError("Could not add shopping item")
+            return created
+    finally:
+        conn.close()
+
+
+def update_shopping_item(
+    item_id: str,
+    status: ShoppingStatus,
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> ShoppingListItem | None:
+    if status not in (ShoppingStatus.PURCHASED, ShoppingStatus.DISMISSED):
+        raise ValueError("Shopping item can only be marked purchased or dismissed")
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            return db.update_shopping_status(conn, household_id, item_id, status)
+    finally:
+        conn.close()
+
+
 def _scan_artifact_keys(scans: list[ScanRecord]) -> list[str]:
     keys: list[str] = []
     for scan in scans:
@@ -482,8 +704,7 @@ def delete_account(
                 (user_id,),
             ).fetchall()
             memberships = [
-                {"household_id": str(row["household_id"]), "role": row["role"]}
-                for row in rows
+                {"household_id": str(row["household_id"]), "role": row["role"]} for row in rows
             ]
             for membership in memberships:
                 hid = membership["household_id"]
@@ -651,6 +872,7 @@ def run_scan(
         with db.household_transaction(conn, household_id, user_id):
             current_items = db.list_items(conn, household_id)
             location_kind = db.get_location_kind(conn, household_id, location.value)
+            location_kinds = dict(db.list_locations_with_kinds(conn, household_id))
             household_timezone = db.get_household_timezone(conn, household_id)
 
         active_items = [item for item in current_items if _is_active(item)]
@@ -677,63 +899,21 @@ def run_scan(
         raw_path = _save_raw_json(cfg.storage.scans_dir, scan_id, output.raw_response)
 
         with db.household_transaction(conn, household_id, user_id):
-            latest_items = db.list_items(conn, household_id)
-            latest_by_id = {item.id: item for item in latest_items}
-            protected_ids = {
-                item.id
-                for item in latest_items
-                if item.last_user_action_at is not None
-                and item.last_user_action_at > scan_started_at
-            }
-            protected_labels = {
-                latest_by_id[item_id].label for item_id in protected_ids
-            }
-            scan_result = output.result
-            if protected_labels:
-                scan_result = output.result.model_copy(
-                    update={
-                        "observations": [
-                            obs
-                            for obs in output.result.observations
-                            if obs.item_id not in protected_labels
-                        ]
-                    }
-                )
-            diff = process_scan(
-                latest_items,
-                scan_result,
-                scan_id,
-                location=location,
+            result, final_items = apply_scan_to_inventory(
+                conn,
+                household_id=household_id,
+                scan=record,
+                result=output.result,
                 location_kind=location_kind,
+                location_kinds=location_kinds,
                 today=today_in_timezone(household_timezone),
             )
-
-            for item in diff.items:
-                if item.id in protected_ids:
-                    final_items.append(latest_by_id[item.id])
-                    continue
-                final_items.append(item)
-                previous = latest_by_id.get(item.id)
-                if previous is None or previous.model_dump() != item.model_dump():
-                    db.upsert_item(conn, household_id, item)
-                    db.insert_item_event(
-                        conn,
-                        household_id,
-                        item.id,
-                        item.status,
-                        old_status=previous.status if previous else None,
-                        reason="scan",
-                        scan_id=scan_id,
-                    )
-
-            combined_warnings = [*output.result.warnings, *diff.warnings]
-            result = output.result.model_copy(update={"warnings": combined_warnings})
             completed = record.model_copy(
                 update={
                     "raw_response_path": str(raw_path),
                     "status": ScanStatus.COMPLETED,
-                    "transcript": output.result.transcript,
-                    "warnings": combined_warnings,
+                    "transcript": result.transcript,
+                    "warnings": list(result.warnings),
                     "updated_at": utc_now(),
                 }
             )
@@ -840,10 +1020,14 @@ def resolve_item(
             if item is None:
                 raise ItemNotFoundError(item_id)
             now = utc_now()
+            tz_name = db.get_household_timezone(conn, household_id)
             updated = item.model_copy(
                 update={
                     "status": status,
-                    "resolved_at": resolved_at or today_utc(),
+                    "resolved_at": resolved_at or today_in_timezone(tz_name),
+                    "resolved_by": ResolvedBy.USER,
+                    "pending_question": None,
+                    "last_missed_at": None,
                     "last_user_action_at": now,
                     "updated_at": now,
                 }
@@ -857,6 +1041,14 @@ def resolve_item(
                 old_status=item.status,
                 reason=f"user_{status.value.lower()}",
                 user_id=user_id,
+            )
+            _suggest_shopping(
+                conn,
+                household_id,
+                updated.name,
+                identified=updated.identified,
+                source_item_id=updated.id,
+                last_outcome="wasted" if status is ItemStatus.WASTED else "used",
             )
             return updated
     finally:
@@ -878,13 +1070,21 @@ def confirm_item(
             item = db.get_item(conn, household_id, item_id)
             if item is None:
                 raise ItemNotFoundError(item_id)
-            if item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED):
+            auto_resolved = item.resolved_by is ResolvedBy.SCAN and item.status in (
+                ItemStatus.CONSUMED,
+                ItemStatus.WASTED,
+            )
+            if item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED) and not auto_resolved:
                 raise ValueError("Resolved items cannot be confirmed")
             now = utc_now()
             updated = item.model_copy(
                 update={
                     "status": ItemStatus.PRESENT,
                     "missed_scans": 0,
+                    "last_missed_at": None,
+                    "resolved_at": None,
+                    "resolved_by": None,
+                    "pending_question": None,
                     "last_user_action_at": now,
                     "updated_at": now,
                 }
@@ -896,9 +1096,11 @@ def confirm_item(
                 updated.id,
                 ItemStatus.PRESENT,
                 old_status=item.status,
-                reason="user_confirm",
+                reason="user_undo" if auto_resolved else "user_confirm",
                 user_id=user_id,
             )
+            if auto_resolved:
+                db.delete_auto_shopping_for_item(conn, household_id, item.id)
             return updated
     finally:
         conn.close()
@@ -926,11 +1128,7 @@ def build_digest(
     current_date = today or today_in_timezone(household_timezone)
 
     unseen = sorted(
-        (
-            item
-            for item in items
-            if item.status is ItemStatus.UNSEEN and item.identified
-        ),
+        (item for item in items if item.status is ItemStatus.UNSEEN and item.identified),
         key=lambda item: item.label,
     )
     cutoff = current_date + timedelta(days=horizon_days)
@@ -945,11 +1143,33 @@ def build_digest(
         ),
         key=lambda item: (item.expires_at or date.max, item.label),
     )
+    auto_resolved = sorted(
+        (
+            item
+            for item in items
+            if item.resolved_by is ResolvedBy.SCAN
+            and item.resolved_at is not None
+            and item.resolved_at >= current_date - timedelta(days=6)
+        ),
+        key=lambda item: (item.resolved_at or date.min, item.label),
+        reverse=True,
+    )
+    questions = sorted(
+        (
+            item
+            for item in items
+            if item.pending_question is not None
+            and item.status not in (ItemStatus.CONSUMED, ItemStatus.WASTED)
+        ),
+        key=lambda item: item.label,
+    )
     return Digest(
         as_of=current_date,
         horizon_days=horizon_days,
         unseen=unseen,
         expiring_soon=expiring_soon,
+        auto_resolved=auto_resolved,
+        questions=questions,
     )
 
 

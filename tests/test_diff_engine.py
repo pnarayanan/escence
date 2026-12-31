@@ -1,6 +1,6 @@
 """Offline tests for deterministic inventory state transitions."""
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 from escence.diff_engine import process_scan
@@ -88,10 +88,11 @@ def test_seen_item_resets_misses_updates_expiry_and_moves_location() -> None:
     assert item.storage_location is StorageLocation.FRIDGE
 
 
-def test_three_misses_in_a_row_stay_unseen() -> None:
+def test_misses_within_twelve_hours_do_not_advance_auto_consume() -> None:
     tomato = _item()
     milk = _milk()
     items = [tomato, milk]
+    started = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 
     for scan_number in range(1, 4):
         diff = process_scan(
@@ -100,11 +101,12 @@ def test_three_misses_in_a_row_stay_unseen() -> None:
             f"scan_{scan_number}",
             location=StorageLocation.FRIDGE,
             today=TODAY,
+            now=started + timedelta(hours=scan_number - 1),
         )
         items = diff.items
         by_label = {item.label: item for item in items}
         assert by_label[tomato.label].status is ItemStatus.UNSEEN
-        assert by_label[tomato.label].missed_scans == scan_number
+        assert by_label[tomato.label].missed_scans == 1
         assert by_label[tomato.label].resolved_at is None
         assert by_label[milk.label].status is ItemStatus.PRESENT
         assert by_label[milk.label].missed_scans == 0
@@ -227,7 +229,9 @@ def test_new_item_ids_are_deterministic_and_collision_safe() -> None:
         location=StorageLocation.FRIDGE,
         today=date(2026, 12, 27),
     )
-    assert "veg_tomato_02" in {item.label for item in diff.items}
+    labels = {item.label for item in diff.items}
+    assert labels == {"veg_tomato_01", "fruit_banana_01"}
+    assert len(diff.items) == 2
 
 
 def test_resolved_or_unknown_item_id_seen_becomes_new_item_with_warning() -> None:

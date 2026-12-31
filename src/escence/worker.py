@@ -22,7 +22,6 @@ from escence import db, service
 from escence.adapters.base import ScanAdapter
 from escence.adapters.registry import build_adapter, resolve_tier_config
 from escence.config import AppConfig, TierConfig, load_config, load_dotenv
-from escence.diff_engine import process_scan
 from escence.schemas import (
     InventoryItem,
     ItemStatus,
@@ -187,7 +186,6 @@ class Worker:
             self._record_usage_once(lease.household_id, artifact)
             return self._finish_job(
                 lease,
-                scan,
                 artifact,
                 location_kind=location_kind,
                 household_timezone=household_timezone,
@@ -280,7 +278,6 @@ class Worker:
     def _finish_job(
         self,
         lease: db.JobLease,
-        scan: ScanRecord,
         artifact: ScanArtifact,
         *,
         location_kind: StorageKind,
@@ -299,55 +296,21 @@ class Worker:
                 current_scan = db.get_scan(conn, lease.household_id, lease.scan_id)
                 if current_scan is None or current_scan.location is None:
                     raise RuntimeError("Scan not found for job completion")
-                latest_items = db.list_items(conn, lease.household_id)
-                latest_by_id = {item.id: item for item in latest_items}
-                protected_ids = {
-                    item.id
-                    for item in latest_items
-                    if item.last_user_action_at is not None
-                    and item.last_user_action_at > scan.created_at
-                }
-                protected_labels = {latest_by_id[item_id].label for item_id in protected_ids}
-                scan_result = artifact.result
-                if protected_labels:
-                    scan_result = scan_result.model_copy(
-                        update={
-                            "observations": [
-                                obs
-                                for obs in scan_result.observations
-                                if obs.item_id not in protected_labels
-                            ]
-                        }
-                    )
-                diff = process_scan(
-                    latest_items,
-                    scan_result,
-                    scan.scan_id,
-                    location=current_scan.location,
+                location_kinds = dict(db.list_locations_with_kinds(conn, lease.household_id))
+                result, _final_items = service.apply_scan_to_inventory(
+                    conn,
+                    household_id=lease.household_id,
+                    scan=current_scan,
+                    result=artifact.result,
                     location_kind=location_kind,
+                    location_kinds=location_kinds,
                     today=service.today_in_timezone(household_timezone),
                 )
-                for item in diff.items:
-                    if item.id in protected_ids:
-                        continue
-                    previous = latest_by_id.get(item.id)
-                    if previous is None or previous.model_dump() != item.model_dump():
-                        db.upsert_item(conn, lease.household_id, item)
-                        db.insert_item_event(
-                            conn,
-                            lease.household_id,
-                            item.id,
-                            item.status,
-                            old_status=previous.status if previous else None,
-                            reason="scan",
-                            scan_id=scan.scan_id,
-                        )
-                combined_warnings = [*artifact.result.warnings, *diff.warnings]
                 completed = current_scan.model_copy(
                     update={
                         "status": ScanStatus.COMPLETED,
-                        "transcript": artifact.result.transcript,
-                        "warnings": combined_warnings,
+                        "transcript": result.transcript,
+                        "warnings": list(result.warnings),
                         "error": None,
                         "updated_at": utc_now(),
                     }
@@ -492,8 +455,7 @@ class Worker:
             now_monotonic = time.monotonic()
             if (
                 last_cleanup is None
-                or now_monotonic - last_cleanup
-                >= self._config.retention.cleanup_interval_seconds
+                or now_monotonic - last_cleanup >= self._config.retention.cleanup_interval_seconds
             ):
                 try:
                     self.cleanup_expired_videos()

@@ -14,6 +14,7 @@
 - [x] **M2.3 Household isolation and auth:** Postgres RLS, Google OIDC, hashed sessions, invite-only onboarding, join invites, API hardening, and household-scoped data access.
 - [x] **M2.4 Household locations and dashboard polish:** seeded default locations plus custom household locations, location-grouped inventory sections, inline add-location UI, and compact collapsed scan history.
 - [x] **M2.5 Trustworthy dates, names, and storage kinds:** whole-word/longest food preset matching, per-storage shelf lives, label-date preservation, household timezone, plain-name prompt fields, and cleaner inventory display.
+- [x] **M2.6 Self-updating inventory and Today view:** shared scan-apply layer, forgotten-ID matching, partial-scan protection, spaced automatic consumption with undo/questions, restock/move handling, shared shopping list with RLS, Today/Shopping/Scan/Kitchen layout, compact scan, account-menu history/invites.
 
 ## Phase 3: Hosted Service and CI
 

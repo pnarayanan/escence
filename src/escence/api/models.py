@@ -10,6 +10,7 @@ from escence.schemas import (
     ObservedItem,
     ScanStatus,
     ScanTier,
+    ShoppingStatus,
     StorageKind,
     StorageLocation,
 )
@@ -125,3 +126,15 @@ class HouseholdTimezoneResponse(BaseModel):
     """Current household timezone."""
 
     timezone: str
+
+
+class ShoppingItemCreateRequest(BaseModel):
+    """Manual shopping-list entry."""
+
+    name: str = Field(..., min_length=1, max_length=80)
+
+
+class ShoppingItemUpdateRequest(BaseModel):
+    """Mark a shopping entry purchased or dismissed."""
+
+    status: ShoppingStatus

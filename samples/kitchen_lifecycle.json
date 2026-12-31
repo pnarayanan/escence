@@ -65,7 +65,7 @@
       "name": "Bananas",
       "category": "fruit",
       "status": "UNSEEN",
-      "missed_scans": 3,
+      "missed_scans": 1,
       "storage_location": "counter",
       "storage_tip": "outside_dry",
       "expires_at": "2027-01-01",

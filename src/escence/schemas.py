@@ -61,6 +61,17 @@ class ItemAmountLeft(StrEnum):
     UNKNOWN = "unknown"
 
 
+class ResolvedBy(StrEnum):
+    USER = "user"
+    SCAN = "scan"
+
+
+class ShoppingStatus(StrEnum):
+    OPEN = "open"
+    PURCHASED = "purchased"
+    DISMISSED = "dismissed"
+
+
 class StorageLocation(StrEnum):
     """Default locations plus household-defined location names.
 
@@ -128,6 +139,9 @@ class InventoryItem(_EscenceModel):
     expiry_source: ExpirySource | None = None
     status: ItemStatus = ItemStatus.PRESENT
     missed_scans: int = Field(default=0, ge=0)
+    last_missed_at: datetime | None = None
+    resolved_by: ResolvedBy | None = None
+    pending_question: str | None = None
     last_seen_scan_id: str | None = None
     bought_at: date = Field(
         default_factory=today_utc, description="Date the expiry clock starts (defaults to today)"
@@ -135,9 +149,7 @@ class InventoryItem(_EscenceModel):
     expires_at: date | None = Field(
         default=None, description="Target expiry/use-by date (preset window or label date)"
     )
-    resolved_at: date | None = Field(
-        default=None, description="Date marked CONSUMED or WASTED"
-    )
+    resolved_at: date | None = Field(default=None, description="Date marked CONSUMED or WASTED")
     last_user_action_at: datetime | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
@@ -269,12 +281,27 @@ class ScanRecord(_EscenceModel):
 
 
 class Digest(_EscenceModel):
-    """Daily summary of unseen and soon-to-expire inventory items."""
+    """Daily summary of unseen, soon-to-expire, and auto-resolved items."""
 
     as_of: date
     horizon_days: int = Field(default=3, ge=0)
     unseen: list[InventoryItem] = Field(default_factory=list)
     expiring_soon: list[InventoryItem] = Field(default_factory=list)
+    auto_resolved: list[InventoryItem] = Field(default_factory=list)
+    questions: list[InventoryItem] = Field(default_factory=list)
+
+
+class ShoppingListItem(_EscenceModel):
+    """Shared household shopping-list entry."""
+
+    id: str
+    name: str
+    normalized_name: str
+    status: ShoppingStatus = ShoppingStatus.OPEN
+    source_item_id: str | None = None
+    last_outcome: str | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
 
 
 class UsageLog(_EscenceModel):

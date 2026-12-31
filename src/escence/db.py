@@ -16,7 +16,10 @@ from escence.schemas import (
     InventoryItem,
     ItemAmountLeft,
     ItemStatus,
+    ResolvedBy,
     ScanRecord,
+    ShoppingListItem,
+    ShoppingStatus,
     StorageKind,
     StorageLocation,
     UsageLog,
@@ -484,23 +487,20 @@ def _row_to_item(row: dict) -> InventoryItem:
         label=row["label"],
         name=row["name"],
         category=row["category"],
-        storage_location=(
-            StorageLocation(row["location_name"]) if row["location_name"] else None
-        ),
+        storage_location=(StorageLocation(row["location_name"]) if row["location_name"] else None),
         position_note=row["position_note"],
         storage_tip=row["storage_tip"],
         quantity_note=row["quantity_note"],
         brand=row.get("brand"),
         identified=bool(row.get("identified", True)),
         amount_left=ItemAmountLeft(row.get("amount_left") or "unknown"),
-        expiry_source=(
-            ExpirySource(row["expiry_source"]) if row.get("expiry_source") else None
-        ),
+        expiry_source=(ExpirySource(row["expiry_source"]) if row.get("expiry_source") else None),
         status=ItemStatus(row["status"]),
         missed_scans=row["missed_scans"],
-        last_seen_scan_id=(
-            str(row["last_seen_scan_id"]) if row["last_seen_scan_id"] else None
-        ),
+        last_missed_at=row.get("last_missed_at"),
+        resolved_by=ResolvedBy(row["resolved_by"]) if row.get("resolved_by") else None,
+        pending_question=row.get("pending_question"),
+        last_seen_scan_id=(str(row["last_seen_scan_id"]) if row["last_seen_scan_id"] else None),
         bought_at=row["bought_at"],
         expires_at=row["expires_at"],
         resolved_at=row["resolved_at"],
@@ -713,6 +713,10 @@ def delete_household(
     conn.execute("DELETE FROM usage_log WHERE household_id = %s", (household_uuid,))
     conn.execute("DELETE FROM jobs WHERE household_id = %s", (household_uuid,))
     conn.execute("DELETE FROM invites WHERE household_id = %s", (household_uuid,))
+    conn.execute(
+        "DELETE FROM shopping_list_items WHERE household_id = %s",
+        (household_uuid,),
+    )
     conn.execute("DELETE FROM items WHERE household_id = %s", (household_uuid,))
     conn.execute("DELETE FROM scans WHERE household_id = %s", (household_uuid,))
     conn.execute("DELETE FROM locations WHERE household_id = %s", (household_uuid,))
@@ -736,6 +740,160 @@ def delete_user(
     return cursor.rowcount == 1
 
 
+def _row_to_shopping_item(row: dict) -> ShoppingListItem:
+    return ShoppingListItem(
+        id=str(row["id"]),
+        name=row["name"],
+        normalized_name=row["normalized_name"],
+        status=ShoppingStatus(row["status"]),
+        source_item_id=str(row["source_item_id"]) if row.get("source_item_id") else None,
+        last_outcome=row.get("last_outcome"),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+def list_shopping_items(
+    conn: psycopg.Connection,
+    household_id: str,
+    *,
+    statuses: tuple[ShoppingStatus, ...] = (ShoppingStatus.OPEN,),
+) -> list[ShoppingListItem]:
+    """List shopping-list entries for a household in the requested states."""
+    if not statuses:
+        return []
+    placeholders = ", ".join(["%s"] * len(statuses))
+    params: list[object] = [UUID(str(household_id))]
+    params.extend(status.value for status in statuses)
+    rows = conn.execute(
+        f"""
+        SELECT *
+        FROM shopping_list_items
+        WHERE household_id = %s AND status IN ({placeholders})
+        ORDER BY created_at ASC, id ASC
+        """,
+        params,
+    ).fetchall()
+    return [_row_to_shopping_item(row) for row in rows]
+
+
+def get_open_shopping_item(
+    conn: psycopg.Connection,
+    household_id: str,
+    normalized_name: str,
+) -> ShoppingListItem | None:
+    row = conn.execute(
+        """
+        SELECT *
+        FROM shopping_list_items
+        WHERE household_id = %s AND normalized_name = %s AND status = 'open'
+        """,
+        (UUID(str(household_id)), normalized_name),
+    ).fetchone()
+    return _row_to_shopping_item(row) if row else None
+
+
+def insert_shopping_item(
+    conn: psycopg.Connection,
+    household_id: str,
+    *,
+    name: str,
+    normalized_name: str,
+    source_item_id: str | None = None,
+    last_outcome: str | None = None,
+) -> ShoppingListItem | None:
+    """Insert an open shopping entry; return existing open entry on conflict."""
+    row = conn.execute(
+        """
+        INSERT INTO shopping_list_items (
+            household_id, name, normalized_name, source_item_id, last_outcome
+        )
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT DO NOTHING
+        RETURNING *
+        """,
+        (
+            UUID(str(household_id)),
+            name,
+            normalized_name,
+            UUID(str(source_item_id)) if source_item_id else None,
+            last_outcome,
+        ),
+    ).fetchone()
+    if row is not None:
+        return _row_to_shopping_item(row)
+    return get_open_shopping_item(conn, household_id, normalized_name)
+
+
+def update_shopping_status(
+    conn: psycopg.Connection,
+    household_id: str,
+    item_id: str,
+    status: ShoppingStatus,
+) -> ShoppingListItem | None:
+    row = conn.execute(
+        """
+        UPDATE shopping_list_items
+        SET status = %s, updated_at = now()
+        WHERE household_id = %s AND id = %s
+        RETURNING *
+        """,
+        (status.value, UUID(str(household_id)), UUID(str(item_id))),
+    ).fetchone()
+    return _row_to_shopping_item(row) if row else None
+
+
+def delete_open_shopping_for_name(
+    conn: psycopg.Connection,
+    household_id: str,
+    normalized_name: str,
+) -> int:
+    cursor = conn.execute(
+        """
+        DELETE FROM shopping_list_items
+        WHERE household_id = %s AND normalized_name = %s AND status = 'open'
+        """,
+        (UUID(str(household_id)), normalized_name),
+    )
+    return cursor.rowcount
+
+
+def delete_auto_shopping_for_item(
+    conn: psycopg.Connection,
+    household_id: str,
+    source_item_id: str,
+) -> int:
+    cursor = conn.execute(
+        """
+        DELETE FROM shopping_list_items
+        WHERE household_id = %s AND source_item_id = %s AND status = 'open'
+        """,
+        (UUID(str(household_id)), UUID(str(source_item_id))),
+    )
+    return cursor.rowcount
+
+
+def was_shopping_dismissed_since(
+    conn: psycopg.Connection,
+    household_id: str,
+    normalized_name: str,
+    since: datetime,
+) -> bool:
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM shopping_list_items
+        WHERE household_id = %s
+          AND normalized_name = %s
+          AND status = 'dismissed'
+          AND updated_at >= %s
+        LIMIT 1
+        """,
+        (UUID(str(household_id)), normalized_name, since),
+    ).fetchone()
+    return row is not None
+
+
 def upsert_item(
     conn: psycopg.Connection,
     household_id: str,
@@ -748,12 +906,13 @@ def upsert_item(
         INSERT INTO items (
             id, household_id, location_id, label, name, brand, category,
             position_note, storage_tip, quantity_note, identified, amount_left,
-            expiry_source, status, missed_scans,
-            last_seen_scan_id, bought_at, expires_at, resolved_at,
+            expiry_source, status, missed_scans, last_missed_at, resolved_by,
+            pending_question, last_seen_scan_id, bought_at, expires_at, resolved_at,
             last_user_action_at, created_at, updated_at
         )
         VALUES (
-            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+            %s, %s, %s, %s, %s, %s, %s
         )
         ON CONFLICT (id) DO UPDATE SET
             location_id = excluded.location_id,
@@ -769,6 +928,9 @@ def upsert_item(
             expiry_source = excluded.expiry_source,
             status = excluded.status,
             missed_scans = excluded.missed_scans,
+            last_missed_at = excluded.last_missed_at,
+            resolved_by = excluded.resolved_by,
+            pending_question = excluded.pending_question,
             last_seen_scan_id = excluded.last_seen_scan_id,
             bought_at = excluded.bought_at,
             expires_at = excluded.expires_at,
@@ -792,6 +954,9 @@ def upsert_item(
             item.expiry_source.value if item.expiry_source else None,
             item.status.value,
             item.missed_scans,
+            item.last_missed_at,
+            item.resolved_by.value if item.resolved_by else None,
+            item.pending_question,
             UUID(item.last_seen_scan_id) if item.last_seen_scan_id else None,
             item.bought_at,
             item.expires_at,

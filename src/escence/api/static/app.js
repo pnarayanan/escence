@@ -34,8 +34,18 @@ const scanStatus = document.getElementById("scan-status");
 const scanResult = document.getElementById("scan-result");
 const scanList = document.getElementById("scan-list");
 const scansCount = document.getElementById("scans-count");
-const unseenList = document.getElementById("unseen-list");
-const expiringList = document.getElementById("expiring-list");
+const todayQuestionsBlock = document.getElementById("today-questions-block");
+const todayQuestions = document.getElementById("today-questions");
+const todayEmpty = document.getElementById("today-empty");
+const todayUseBlock = document.getElementById("today-use-block");
+const todayUseList = document.getElementById("today-use-list");
+const startScanButton = document.getElementById("start-scan-button");
+const shoppingList = document.getElementById("shopping-list");
+const shoppingForm = document.getElementById("shopping-form");
+const shoppingInput = document.getElementById("shopping-input");
+const shoppingAddButton = document.getElementById("shopping-add-button");
+const shoppingStatus = document.getElementById("shopping-status");
+const shareShoppingButton = document.getElementById("share-shopping-button");
 const inventoryList = document.getElementById("inventory-list");
 const inventoryCount = document.getElementById("inventory-count");
 const refreshButton = document.getElementById("refresh-button");
@@ -47,6 +57,7 @@ let currentHouseholdId = "";
 let currentRole = "member";
 let currentTimezone = "UTC";
 let timezoneAutoAttempted = false;
+let shoppingItems = [];
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -262,6 +273,10 @@ function renderInventory(items, configuredLocations) {
     }
   }
 
+  for (const [name, groupItems] of groups) {
+    groups.set(name, sortForKitchen(groupItems));
+  }
+  const unassignedSorted = sortForKitchen(unassigned);
   const entries = [...groups.entries()];
   const visibleEntries = active.length
     ? entries.filter(([, groupItems]) => groupItems.length > 0)
@@ -289,7 +304,7 @@ function renderInventory(items, configuredLocations) {
           <span class="location-count">${unassigned.length}</span>
         </div>
         <div class="item-list">
-          ${unassigned.map((item) => renderItem(item, { showLocation: false })).join("")}
+          ${unassignedSorted.map((item) => renderItem(item, { showLocation: false })).join("")}
         </div>
       </section>
     `);
@@ -404,20 +419,115 @@ function renderScanResult(data) {
   scanResult.innerHTML = `<h3>Latest scan</h3><div class="item-list">${rows}</div>${warningHtml}`;
 }
 
+function sortForKitchen(items) {
+  return [...items].sort((a, b) => {
+    const aKey = a.expires_at || "9999-12-31";
+    const bKey = b.expires_at || "9999-12-31";
+    return aKey.localeCompare(bKey) || a.name.localeCompare(b.name);
+  });
+}
+
+function renderToday(inventory, digest) {
+  const questionRows = [];
+  for (const item of digest.auto_resolved || []) {
+    questionRows.push(`
+      <article class="item resolved">
+        <div class="item-main">
+          <div class="item-title">
+            <span>${escapeHtml(item.name)}</span>
+            <span class="item-expiry">· ${escapeHtml(formatItemExpiry(item))}</span>
+          </div>
+          <div class="meta">We think you finished this. Undo if it’s still there.</div>
+        </div>
+        <div class="actions">
+          <button type="button" class="small ok" data-action="confirm" data-id="${escapeHtml(item.id)}">Undo</button>
+        </div>
+      </article>
+    `);
+  }
+  for (const item of digest.questions || []) {
+    questionRows.push(`
+      <article class="item">
+        <div class="item-main">
+          <div class="item-title">
+            <span>${escapeHtml(item.name)}</span>
+            <span class="item-expiry">· ${escapeHtml(formatItemExpiry(item))}</span>
+          </div>
+          <div class="meta">Past its date — did you use it or toss it?</div>
+        </div>
+        <div class="actions">
+          <button type="button" class="small warn" data-action="consumed" data-id="${escapeHtml(item.id)}">Used</button>
+          <button type="button" class="small danger" data-action="wasted" data-id="${escapeHtml(item.id)}">Tossed</button>
+        </div>
+      </article>
+    `);
+  }
+  todayQuestionsBlock.hidden = questionRows.length === 0;
+  todayQuestions.innerHTML = questionRows.join("");
+
+  const active = inventory.filter(
+    (item) => !isResolved(item) && item.identified !== false && !item.pending_question
+  );
+  const useFirst = sortForKitchen(active.filter((item) => item.expires_at)).slice(0, 5);
+  const isEmpty = inventory.length === 0;
+  todayEmpty.hidden = !isEmpty;
+  todayUseBlock.hidden = isEmpty && questionRows.length === 0;
+  if (useFirst.length) {
+    todayUseList.innerHTML = useFirst
+      .map((item) => renderItem(item, { showLocation: true }))
+      .join("");
+  } else if (!isEmpty) {
+    todayUseList.innerHTML = `<p class="muted">Nothing needs using right now.</p>`;
+  } else {
+    todayUseList.innerHTML = "";
+  }
+}
+
+function renderShopping(items) {
+  shoppingItems = items || [];
+  if (!shoppingItems.length) {
+    shoppingList.innerHTML = `<p class="muted">Nothing on the list yet. Add something below or finish an item.</p>`;
+    return;
+  }
+  shoppingList.innerHTML = shoppingItems
+    .map((entry) => {
+      let hint = "";
+      if (entry.last_outcome === "wasted") {
+        hint = "You tossed this last time. Buy less?";
+      } else if (entry.last_outcome === "low") {
+        hint = "Running low.";
+      }
+      return `
+        <article class="item shopping-item">
+          <div class="item-main">
+            <div class="item-title"><span>${escapeHtml(entry.name)}</span></div>
+            ${hint ? `<div class="meta">${escapeHtml(hint)}</div>` : ""}
+          </div>
+          <div class="actions">
+            <button type="button" class="small ok" data-shopping-action="purchased" data-id="${escapeHtml(entry.id)}">Got it</button>
+            <button type="button" class="small ghost" data-shopping-action="dismissed" data-id="${escapeHtml(entry.id)}">Dismiss</button>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
 async function refresh() {
   try {
-    const [inventory, digest, scans, locationData] = await Promise.all([
+    const [inventory, digest, scans, locationData, shopping] = await Promise.all([
       api("/inventory"),
       api("/digest"),
       api("/scans?limit=10"),
       api("/locations"),
+      api("/shopping-list"),
     ]);
     locations = (locationData || []).map((location) => location.name);
     renderLocationOptions();
+    renderToday(inventory, digest);
+    renderShopping(shopping);
     renderInventory(inventory, locations);
     renderScans(scans);
-    renderList(unseenList, digest.unseen, "Nothing unseen. Nice.");
-    renderList(expiringList, digest.expiring_soon, "Nothing expiring soon.");
   } catch (error) {
     scanStatus.textContent = `Could not load data: ${error.message}`;
     scanStatus.className = "status error visible";
@@ -720,6 +830,78 @@ scanForm.addEventListener("submit", async (event) => {
 });
 
 refreshButton.addEventListener("click", refresh);
+
+startScanButton.addEventListener("click", () => {
+  document.getElementById("scan-section").scrollIntoView({ behavior: "smooth", block: "start" });
+  videoInput.focus();
+});
+
+shoppingForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = shoppingInput.value.trim();
+  if (!name) {
+    return;
+  }
+  shoppingAddButton.disabled = true;
+  try {
+    await api("/shopping-list", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    shoppingInput.value = "";
+    await refresh();
+  } catch (error) {
+    shoppingStatus.textContent = `Could not add item: ${error.message}`;
+    shoppingStatus.className = "status error visible";
+  } finally {
+    shoppingAddButton.disabled = false;
+  }
+});
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-shopping-action]");
+  if (!button || actionBusy) {
+    return;
+  }
+  actionBusy = true;
+  button.disabled = true;
+  try {
+    await api(`/shopping-list/${encodeURIComponent(button.dataset.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: button.dataset.shoppingAction }),
+    });
+    await refresh();
+  } catch (error) {
+    shoppingStatus.textContent = `Could not update list: ${error.message}`;
+    shoppingStatus.className = "status error visible";
+  } finally {
+    actionBusy = false;
+  }
+});
+
+shareShoppingButton.addEventListener("click", async () => {
+  if (!shoppingItems.length) {
+    shoppingStatus.textContent = "The shopping list is empty.";
+    shoppingStatus.className = "status visible";
+    return;
+  }
+  const text = `Shopping list\n${shoppingItems.map((entry) => `- ${entry.name}`).join("\n")}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Escence shopping list", text });
+      return;
+    } catch (error) {
+      if (error && error.name === "AbortError") {
+        return;
+      }
+    }
+  }
+  copyText(text, shareShoppingButton);
+  shoppingStatus.textContent = "Shopping list copied to clipboard.";
+  shoppingStatus.className = "status success visible";
+});
 
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-delete-scan]");

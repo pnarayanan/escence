@@ -40,6 +40,8 @@ from escence.api.models import (
     ScanResponse,
     ScanSummary,
     ScanUploadResponse,
+    ShoppingItemCreateRequest,
+    ShoppingItemUpdateRequest,
 )
 from escence.config import load_config, load_dotenv
 from escence.context import RequestContext
@@ -50,6 +52,7 @@ from escence.schemas import (
     ScanRecord,
     ScanStatus,
     ScanTier,
+    ShoppingListItem,
     StorageLocation,
     UsageLog,
 )
@@ -78,8 +81,7 @@ def _api_error(status_code: int, code: str, message: str) -> HTTPException:
 
 def _session_cookie_max_age() -> int:
     return (
-        int(os.environ.get("ESCENCE_SESSION_TTL_DAYS", str(auth.DEFAULT_SESSION_TTL_DAYS)))
-        * 86400
+        int(os.environ.get("ESCENCE_SESSION_TTL_DAYS", str(auth.DEFAULT_SESSION_TTL_DAYS))) * 86400
     )
 
 
@@ -528,12 +530,15 @@ def create_app() -> FastAPI:
         if scan_tier not in cfg.api.allowed_tiers:
             raise _api_error(403, "tier_not_allowed", "That scan tier is not allowed")
         provider_override = provider.strip() if provider else None
-        resolved_provider = provider_override or resolve_tier_config(
-            cfg.tiers,
-            cfg.fallbacks,
-            scan_tier,
-            None,
-        ).provider
+        resolved_provider = (
+            provider_override
+            or resolve_tier_config(
+                cfg.tiers,
+                cfg.fallbacks,
+                scan_tier,
+                None,
+            ).provider
+        )
         if resolved_provider not in cfg.api.allowed_providers:
             raise _api_error(
                 403,
@@ -811,9 +816,7 @@ def create_app() -> FastAPI:
     ) -> list[LocationResponse]:
         return [
             LocationResponse(name=name, kind=kind)
-            for name, kind in service.list_locations_with_kinds(
-                household_id=context.household_id
-            )
+            for name, kind in service.list_locations_with_kinds(household_id=context.household_id)
         ]
 
     @app.post("/locations", response_model=LocationResponse, status_code=201)
@@ -846,6 +849,43 @@ def create_app() -> FastAPI:
             horizon_days=horizon_days,
             household_id=context.household_id,
         )
+
+    @app.get("/shopping-list", response_model=list[ShoppingListItem])
+    def list_shopping_list(
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> list[ShoppingListItem]:
+        return service.list_shopping_items(household_id=context.household_id)
+
+    @app.post("/shopping-list", response_model=ShoppingListItem, status_code=201)
+    def add_shopping_list_item(
+        body: ShoppingItemCreateRequest,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> ShoppingListItem:
+        try:
+            return service.add_shopping_item(
+                body.name,
+                household_id=context.household_id,
+            )
+        except ValueError as exc:
+            raise _api_error(422, "invalid_shopping_item", str(exc)) from None
+
+    @app.patch("/shopping-list/{item_id}", response_model=ShoppingListItem)
+    def update_shopping_list_item(
+        item_id: str,
+        body: ShoppingItemUpdateRequest,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> ShoppingListItem:
+        try:
+            updated = service.update_shopping_item(
+                item_id,
+                body.status,
+                household_id=context.household_id,
+            )
+        except ValueError as exc:
+            raise _api_error(422, "invalid_shopping_status", str(exc)) from None
+        if updated is None:
+            raise _api_error(404, "shopping_item_not_found", "Shopping item not found")
+        return updated
 
     @app.post("/inventory/{item_id}/resolve", response_model=InventoryItem)
     def resolve_inventory_item(

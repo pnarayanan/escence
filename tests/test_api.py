@@ -250,8 +250,12 @@ def test_web_ui_is_served() -> None:
     index = client.get("/")
     assert index.status_code == 200
     assert "Escence" in index.text
-    assert 'capture="environment"' in index.text
+    assert 'capture="environment"' not in index.text
     assert "Recent scans" in index.text
+    assert "What to use first" in index.text
+    assert "What to buy next" in index.text
+    assert 'id="shopping-list"' in index.text
+    assert 'id="today-use-list"' in index.text
     assert "What’s in your kitchen" in index.text
     assert 'id="location-select"' in index.text
     assert 'id="new-location-input"' in index.text

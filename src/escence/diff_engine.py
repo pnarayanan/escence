@@ -2,16 +2,17 @@
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from uuid import uuid4
 
-from escence.presets import estimate_expiry
+from escence.presets import estimate_expiry, lookup_preset
 from escence.schemas import (
     ExpirySource,
     InventoryItem,
     ItemAmountLeft,
     ItemStatus,
     ObservedItem,
+    ResolvedBy,
     ScanResult,
     StorageKind,
     StorageLocation,
@@ -19,13 +20,16 @@ from escence.schemas import (
     utc_now,
 )
 
+MISS_INTERVAL = timedelta(hours=12)
+
 
 @dataclass(slots=True)
 class DiffResult:
-    """Updated inventory items plus warnings raised by deterministic rules."""
+    """Updated inventory items plus warnings and shopping-list side effects."""
 
     items: list[InventoryItem]
     warnings: list[str] = field(default_factory=list)
+    shopping_clear_names: list[str] = field(default_factory=list)
 
 
 def _slug(value: str) -> str:
@@ -40,6 +44,15 @@ def _singularize(value: str) -> str:
     if value.endswith("s") and not value.endswith("ss"):
         return value[:-1]
     return value
+
+
+def _food_key(name: str) -> str:
+    preset = lookup_preset(name)
+    if preset is not None:
+        return preset.name.lower()
+    words = re.findall(r"[a-z]+", name.lower())
+    singular = [_singularize(word) for word in words]
+    return " ".join(singular) or _slug(name)
 
 
 def _category_prefix(category: str | None) -> str:
@@ -68,6 +81,29 @@ def _is_resolved(item: InventoryItem) -> bool:
     return item.status in (ItemStatus.CONSUMED, ItemStatus.WASTED)
 
 
+def _location_kind(
+    location: StorageLocation | None,
+    location_kinds: dict[str, StorageKind] | None,
+    fallback: StorageKind,
+) -> StorageKind:
+    if location is None:
+        return fallback
+    if location_kinds and location.value in location_kinds:
+        return location_kinds[location.value]
+    try:
+        return StorageKind(location.value)
+    except ValueError:
+        return fallback
+
+
+def _shopping_ignored(name: str, identified: bool) -> bool:
+    if not identified:
+        return True
+    preset = lookup_preset(name)
+    canonical = preset.name.lower() if preset else name.lower()
+    return "leftover" in canonical
+
+
 def process_scan(
     current_items: list[InventoryItem],
     scan_result: ScanResult,
@@ -75,43 +111,52 @@ def process_scan(
     *,
     location: StorageLocation,
     location_kind: StorageKind | None = None,
+    location_kinds: dict[str, StorageKind] | None = None,
     today: date | None = None,
+    now: datetime | None = None,
 ) -> DiffResult:
-    """Apply deterministic inventory rules for one scan covering a storage location.
-
-    Rules:
-    1. Misses alone never consume an item; it stays `UNSEEN` and `missed_scans`
-       keeps counting.
-    2. Only items assigned to the scanned `location` can be missed.
-    3. `empty_spot` or `narrated_finished` on a valid `item_id` consumes that
-       item wherever it is stored.
-    4. A seen item becomes `PRESENT`, resets misses, and moves to the scanned
-       location.
-    5. New seen items are added in the scanned location. Seen observations with
-       a resolved or unknown `item_id` become new items with a warning.
-    6. A scan with no usable observations leaves inventory unchanged and
-       returns a warning.
-    """
+    """Apply deterministic inventory rules for one scan covering a storage location."""
     current_date = today or today_utc()
+    scan_time = now or utc_now()
     if location_kind is None:
-        try:
-            location_kind = StorageKind(location.value)
-        except ValueError:
-            location_kind = StorageKind.PANTRY
+        location_kind = _location_kind(location, location_kinds, StorageKind.PANTRY)
     warnings: list[str] = []
+    shopping_clear_names: list[str] = []
+    active_items = [item for item in current_items if not _is_resolved(item)]
+    active_by_label = {item.label: item for item in active_items}
     resolved_labels = {item.label for item in current_items if _is_resolved(item)}
-    active_labels = {item.label for item in current_items if not _is_resolved(item)}
-    observations_by_label = {
-        obs.item_id: obs for obs in scan_result.observations if obs.item_id
-    }
+    active_labels = set(active_by_label)
 
-    new_observations: list[ObservedItem] = []
+    # Rule 1: match forgotten IDs when exactly one unmatched active item of the same
+    # food exists in the scanned location.
+    matched_labels = {
+        obs.item_id
+        for obs in scan_result.observations
+        if obs.item_id is not None and obs.item_id in active_labels
+    }
+    observations: list[ObservedItem] = []
     for obs in scan_result.observations:
+        matched = obs
+        if obs.item_id is None and obs.seen:
+            key = _food_key(obs.name)
+            candidates = [
+                item
+                for item in active_items
+                if item.label not in matched_labels
+                and item.storage_location == location
+                and _food_key(item.name) == key
+            ]
+            if len(candidates) == 1:
+                matched = obs.model_copy(update={"item_id": candidates[0].label})
+                matched_labels.add(candidates[0].label)
+        observations.append(matched)
+
+    observations_by_label = {obs.item_id: obs for obs in observations if obs.item_id}
+    new_observations: list[ObservedItem] = []
+    for obs in observations:
         if obs.item_id is None:
             if obs.empty_spot or obs.narrated_finished:
-                warnings.append(
-                    "Ignored empty_spot/narrated_finished observation without item_id."
-                )
+                warnings.append("Ignored empty_spot/narrated_finished observation without item_id.")
             elif obs.seen:
                 new_observations.append(obs)
             continue
@@ -122,28 +167,42 @@ def process_scan(
         if obs.seen:
             new_observations.append(obs)
         elif obs.empty_spot or obs.narrated_finished:
-            warnings.append(
-                f"Ignored observation for unknown or resolved item_id '{obs.item_id}'."
-            )
+            warnings.append(f"Ignored observation for unknown or resolved item_id '{obs.item_id}'.")
 
     has_actionable_existing = any(
-        obs.item_id in active_labels
-        and (obs.seen or obs.empty_spot or obs.narrated_finished)
-        for obs in scan_result.observations
+        obs.item_id in active_labels and (obs.seen or obs.empty_spot or obs.narrated_finished)
+        for obs in observations
     )
     if not new_observations and not has_actionable_existing:
         if not warnings:
             warnings.append("No usable observations in scan; inventory unchanged.")
         return DiffResult(
-            items=[item.model_copy(deep=True) for item in current_items],
-            warnings=warnings,
+            items=[item.model_copy(deep=True) for item in current_items], warnings=warnings
+        )
+
+    # Rule 2: ignore misses if the scan saw less than half of what we expected there.
+    expected_in_location = [item for item in active_items if item.storage_location == location]
+    observed_existing_in_location = {
+        obs.item_id
+        for obs in observations
+        if obs.item_id in active_labels
+        and active_by_label[obs.item_id].storage_location == location
+        and (obs.seen or obs.empty_spot or obs.narrated_finished)
+    }
+    partial = bool(expected_in_location) and (
+        len(observed_existing_in_location) * 2 < len(expected_in_location)
+    )
+    if partial:
+        warnings.append(
+            f"Partial view: saw {len(observed_existing_in_location)} of "
+            f"{len(expected_in_location)} expected items in {location.value}; "
+            "nothing marked missing."
         )
 
     updated_items: list[InventoryItem] = []
 
     for current_item in current_items:
         item = current_item.model_copy(deep=True)
-
         if _is_resolved(item):
             updated_items.append(item)
             continue
@@ -153,29 +212,96 @@ def process_scan(
         if obs and (obs.empty_spot or obs.narrated_finished):
             item.status = ItemStatus.CONSUMED
             item.resolved_at = current_date
-            item.updated_at = utc_now()
+            item.resolved_by = ResolvedBy.SCAN
+            item.pending_question = None
+            item.updated_at = scan_time
         elif obs and obs.seen:
+            previous_location = item.storage_location
+            previous_kind = _location_kind(
+                previous_location,
+                location_kinds,
+                StorageKind.PANTRY,
+            )
+            moved = previous_location is not None and previous_location != location
+            label_later = (
+                obs.observed_expires_at is not None
+                and item.expires_at is not None
+                and obs.observed_expires_at >= item.expires_at + timedelta(days=3)
+            )
+            low_to_full = (
+                item.amount_left is ItemAmountLeft.LOW and obs.amount_left is ItemAmountLeft.FULL
+            )
+            new_purchase = label_later or low_to_full
+            if new_purchase:
+                item.bought_at = current_date
+                shopping_clear_names.append(item.name)
+
             item.status = ItemStatus.PRESENT
             item.missed_scans = 0
+            item.last_missed_at = None
+            item.resolved_at = None
+            item.resolved_by = None
+            item.pending_question = None
             item.last_seen_scan_id = scan_id
             item.storage_location = location
             if obs.location:
                 item.position_note = obs.location
 
-            expires_at, storage_tip = estimate_expiry(
-                name=item.name,
-                bought_at=item.bought_at,
-                observed_expires_at=obs.observed_expires_at,
-                location_kind=location_kind,
-            )
             if obs.observed_expires_at is not None:
+                expires_at, storage_tip = estimate_expiry(
+                    name=item.name,
+                    bought_at=item.bought_at,
+                    observed_expires_at=obs.observed_expires_at,
+                    location_kind=location_kind,
+                )
                 item.expires_at = expires_at
                 item.expiry_source = ExpirySource.LABEL
-            elif item.expiry_source is ExpirySource.LABEL and item.expires_at is not None:
-                pass
-            elif expires_at:
+            elif new_purchase:
+                expires_at, storage_tip = estimate_expiry(
+                    name=item.name,
+                    bought_at=current_date,
+                    location_kind=location_kind,
+                )
                 item.expires_at = expires_at
+                item.expiry_source = ExpirySource.ESTIMATE if expires_at else None
+            elif item.expiry_source is ExpirySource.LABEL and item.expires_at is not None:
+                _, storage_tip = estimate_expiry(
+                    name=item.name,
+                    bought_at=item.bought_at,
+                    location_kind=location_kind,
+                )
+            elif (
+                moved
+                and previous_kind is StorageKind.FREEZER
+                and location_kind is StorageKind.FRIDGE
+            ):
+                preset = lookup_preset(item.name)
+                days = min(3, preset.days_for(StorageKind.FRIDGE)) if preset else 3
+                item.expires_at = current_date + timedelta(days=days)
                 item.expiry_source = ExpirySource.ESTIMATE
+                storage_tip = preset.storage_tip if preset else item.storage_tip
+            elif (
+                moved
+                and previous_kind is StorageKind.FRIDGE
+                and location_kind is StorageKind.FREEZER
+            ):
+                item.bought_at = current_date
+                expires_at, storage_tip = estimate_expiry(
+                    name=item.name,
+                    bought_at=current_date,
+                    location_kind=StorageKind.FREEZER,
+                )
+                item.expires_at = expires_at
+                item.expiry_source = ExpirySource.ESTIMATE if expires_at else None
+            else:
+                expires_at, storage_tip = estimate_expiry(
+                    name=item.name,
+                    bought_at=item.bought_at,
+                    location_kind=location_kind,
+                )
+                if expires_at is not None:
+                    item.expires_at = expires_at
+                    item.expiry_source = ExpirySource.ESTIMATE
             if storage_tip:
                 item.storage_tip = storage_tip
             if obs.quantity_note:
@@ -185,11 +311,27 @@ def process_scan(
             if obs.amount_left is not ItemAmountLeft.UNKNOWN:
                 item.amount_left = obs.amount_left
             item.identified = obs.identified
-            item.updated_at = utc_now()
-        elif item.storage_location == location:
-            item.missed_scans += 1
-            item.status = ItemStatus.UNSEEN
-            item.updated_at = utc_now()
+            item.updated_at = scan_time
+        elif item.storage_location == location and not partial:
+            threshold = 3 if location_kind in (StorageKind.FREEZER, StorageKind.PANTRY) else 2
+            should_count = (
+                item.last_missed_at is None or scan_time - item.last_missed_at >= MISS_INTERVAL
+            )
+            if should_count:
+                item.missed_scans += 1
+                item.last_missed_at = scan_time
+                item.updated_at = scan_time
+                if item.missed_scans >= threshold:
+                    if item.expires_at is not None and item.expires_at < current_date:
+                        item.status = ItemStatus.UNSEEN
+                        item.pending_question = "used_or_tossed"
+                    else:
+                        item.status = ItemStatus.CONSUMED
+                        item.resolved_at = current_date
+                        item.resolved_by = ResolvedBy.SCAN
+                        item.pending_question = None
+                else:
+                    item.status = ItemStatus.UNSEEN
 
         updated_items.append(item)
 
@@ -240,5 +382,11 @@ def process_scan(
         )
         updated_items.append(new_item)
         used_labels.add(new_label)
+        if not _shopping_ignored(obs.name, obs.identified):
+            shopping_clear_names.append(obs.name)
 
-    return DiffResult(items=updated_items, warnings=warnings)
+    return DiffResult(
+        items=updated_items,
+        warnings=warnings,
+        shopping_clear_names=shopping_clear_names,
+    )

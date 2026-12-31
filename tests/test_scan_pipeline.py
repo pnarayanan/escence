@@ -382,7 +382,7 @@ def test_cli_persists_item_state_transitions_across_scans(
             assert len(scans) == 4
             assert len(items) == 2
             assert by_label["veg_spinach_01"].status is ItemStatus.UNSEEN
-            assert by_label["veg_spinach_01"].missed_scans == 3
+            assert by_label["veg_spinach_01"].missed_scans == 1
             assert by_label["veg_spinach_01"].resolved_at is None
             assert by_label["dairy_egg_01"].status is ItemStatus.PRESENT
     finally:
