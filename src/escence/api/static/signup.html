@@ -18,7 +18,7 @@
         <p class="eyebrow">Private beta · invite only</p>
         <h1>Create your Escence account</h1>
         <p class="lede">
-          Continue with the Google account that received your invite. If you already
+          Continue with the Google or Apple account that received your invite. If you already
           have an account and a household, just log in instead.
         </p>
         <label class="auth-terms-check" id="signup-terms-row">
@@ -28,9 +28,13 @@
         <p class="small-note auth-terms-error" id="signup-terms-error" hidden>
           Please agree to the Terms and Privacy Policy to continue.
         </p>
-        <a class="google-btn auth-dialog-google" id="signup-continue" href="/auth/login">
+        <a class="google-btn auth-dialog-google" id="signup-continue" data-auth-provider="google" data-auth-continue href="/auth/login">
           <img class="google-g" src="/static/google-g.svg" alt="">
           <span>Continue with Google</span>
+        </a>
+        <a class="apple-btn auth-dialog-google apple-auth-option" data-auth-provider="apple" data-auth-continue href="/auth/apple" hidden>
+          <img class="apple-icon" src="/static/apple-logo.svg" alt="">
+          <span>Continue with Apple</span>
         </a>
         <p class="small-note">
           Already have an account? <a href="/auth/login">Log in</a>
@@ -41,25 +45,35 @@
       (() => {
         const params = new URLSearchParams(window.location.search);
         const invite = params.get("invite") || "";
-        const continueLink = document.getElementById("signup-continue");
+        const continueLinks = Array.from(document.querySelectorAll("[data-auth-continue]"));
         const checkbox = document.getElementById("signup-terms-checkbox");
         const error = document.getElementById("signup-terms-error");
-        if (!continueLink || !checkbox || !error) return;
-        if (invite) {
-          continueLink.href = `/auth/google?invite=${encodeURIComponent(invite)}&terms=1`;
+        if (!continueLinks.length || !checkbox || !error) return;
+        for (const link of continueLinks) {
+          const provider = link.dataset.authProvider === "apple" ? "apple" : "google";
+          link.href = `/auth/${provider}${invite ? `?invite=${encodeURIComponent(invite)}&terms=1` : ""}`;
+          link.addEventListener("click", (event) => {
+            if (!invite || !checkbox.checked) {
+              event.preventDefault();
+              error.hidden = false;
+              checkbox.focus();
+            }
+          });
         }
-        continueLink.addEventListener("click", (event) => {
-          if (!invite || !checkbox.checked) {
-            event.preventDefault();
-            error.hidden = false;
-            checkbox.focus();
-          }
-        });
         checkbox.addEventListener("change", () => {
           if (checkbox.checked) {
             error.hidden = true;
           }
         });
+        fetch("/auth/providers")
+          .then((response) => (response.ok ? response.json() : null))
+          .then((providers) => {
+            if (!providers) return;
+            document.querySelectorAll(".apple-auth-option").forEach((button) => {
+              button.hidden = !providers.apple;
+            });
+          })
+          .catch(() => {});
       })();
     </script>
   </body>

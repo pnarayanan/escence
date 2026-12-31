@@ -10,11 +10,14 @@ from uuid import uuid4
 
 import psycopg
 
+from escence import db
 from escence.context import RequestContext
 from escence.schemas import StorageKind, StorageLocation
 
 SESSION_COOKIE_NAME = "__Host-esc_session"
 GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
+APPLE_ISSUER = "https://appleid.apple.com"
+ALLOWED_SIGN_IN_ISSUERS = GOOGLE_ISSUERS | {APPLE_ISSUER}
 DEFAULT_SESSION_TTL_DAYS = 30
 DEFAULT_INVITE_TTL_DAYS = 7
 
@@ -277,7 +280,7 @@ def complete_sign_in(
     terms_accepted: bool = False,
 ) -> AuthResult:
     """Sign in an existing member or claim a valid invite in one transaction."""
-    if issuer not in GOOGLE_ISSUERS or not subject:
+    if issuer not in ALLOWED_SIGN_IN_ISSUERS or not subject:
         raise AuthError("Invalid OIDC identity")
     normalized_email = email.strip().lower() if email else None
 
@@ -301,6 +304,19 @@ def complete_sign_in(
                 return AuthResult(status="invalid_invite", reason="email_unverified")
             if not _validate_invite_email(invite["email"], normalized_email):
                 return AuthResult(status="invalid_invite", reason="email_mismatch")
+
+        if user_id is None and email_verified and normalized_email:
+            existing = db.find_user_id_by_email(conn, normalized_email)
+            if existing is not None:
+                user_id = existing
+                conn.execute(
+                    """
+                    INSERT INTO identities (user_id, issuer, subject)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (issuer, subject) DO NOTHING
+                    """,
+                    (user_id, issuer, subject),
+                )
 
         if user_id is None:
             if invite is None:

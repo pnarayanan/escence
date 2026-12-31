@@ -6,14 +6,24 @@
   const eyebrow = document.getElementById("auth-dialog-eyebrow");
   const title = document.getElementById("auth-dialog-title");
   const copy = document.getElementById("auth-dialog-copy");
-  const continueLink = document.getElementById("auth-dialog-continue");
+  const continueLinks = Array.from(dialog.querySelectorAll("[data-auth-continue]"));
   const termsRow = document.getElementById("auth-terms-row");
   const termsCheckbox = document.getElementById("auth-terms-checkbox");
   const termsError = document.getElementById("auth-terms-error");
-  if (!eyebrow || !title || !copy || !continueLink) {
+  if (!eyebrow || !title || !copy || !continueLinks.length) {
     return;
   }
   let currentIntent = "login";
+
+  fetch("/auth/providers")
+    .then((response) => (response.ok ? response.json() : null))
+    .then((providers) => {
+      if (!providers) return;
+      dialog.querySelectorAll(".apple-auth-option").forEach((button) => {
+        button.hidden = !providers.apple;
+      });
+    })
+    .catch(() => {});
 
   const landingHosts = new Set(["escence.app", "www.escence.app"]);
   const port = window.location.port;
@@ -28,7 +38,10 @@
   function updateContinueHref() {
     const accepted =
       currentIntent === "signup" && termsCheckbox && termsCheckbox.checked;
-    continueLink.href = `${authBase}/auth/login${accepted ? "?terms=1" : ""}`;
+    for (const link of continueLinks) {
+      const path = link.dataset.authProvider === "apple" ? "/auth/apple" : "/auth/login";
+      link.href = `${authBase}${path}${accepted ? "?terms=1" : ""}`;
+    }
   }
   updateContinueHref();
 
@@ -81,20 +94,22 @@
     });
   });
 
-  continueLink.addEventListener("click", (event) => {
-    if (
-      currentIntent === "signup" &&
-      termsCheckbox &&
-      termsError &&
-      !termsCheckbox.checked
-    ) {
-      event.preventDefault();
-      termsError.hidden = false;
-      termsCheckbox.focus();
-      return;
-    }
-    updateContinueHref();
-  });
+  for (const link of continueLinks) {
+    link.addEventListener("click", (event) => {
+      if (
+        currentIntent === "signup" &&
+        termsCheckbox &&
+        termsError &&
+        !termsCheckbox.checked
+      ) {
+        event.preventDefault();
+        termsError.hidden = false;
+        termsCheckbox.focus();
+        return;
+      }
+      updateContinueHref();
+    });
+  }
 
   if (termsCheckbox && termsError) {
     termsCheckbox.addEventListener("change", () => {

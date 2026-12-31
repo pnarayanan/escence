@@ -3,6 +3,7 @@
 import logging
 import mimetypes
 import os
+import secrets
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -25,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from escence import __version__, auth, db, service, storage
+from escence import __version__, apple_auth, auth, db, service, storage
 from escence.adapters.registry import resolve_tier_config
 from escence.api.models import (
     CurrentContextResponse,
@@ -260,7 +261,9 @@ def create_app() -> FastAPI:
         secret_key=session_secret,
         session_cookie="esc_oauth_state",
         max_age=600,
-        same_site="lax",
+        # Apple posts its form_post callback cross-site, so production needs
+        # SameSite=None (with Secure) for the short-lived OAuth state cookie.
+        same_site="none" if _is_production() else "lax",
         https_only=_is_production(),
     )
     app.state.oauth_client = _build_oauth_client()
@@ -268,7 +271,10 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def csrf_origin_check(request: Request, call_next):
-        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if (
+            request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and request.url.path != "/auth/apple/callback"
+        ):
             origin = request.headers.get("origin")
             allowed_origins = {
                 _request_origin(request),
@@ -324,6 +330,20 @@ def create_app() -> FastAPI:
             raise _api_error(503, "not_ready", "Database is unavailable") from None
         return {"status": "ok"}
 
+    def _sign_in_redirect(result: auth.AuthResult) -> RedirectResponse:
+        if result.status != "ok" or result.session_token is None:
+            reason = result.reason or result.status
+            response = RedirectResponse(
+                f"/auth/needs-invite?reason={reason}",
+                status_code=303,
+            )
+            if result.session_token is not None:
+                _set_session_cookie(response, result.session_token)
+            return response
+        response = RedirectResponse("/", status_code=303)
+        _set_session_cookie(response, result.session_token)
+        return response
+
     async def _start_oauth(
         request: Request,
         *,
@@ -368,6 +388,109 @@ def create_app() -> FastAPI:
     ) -> Response:
         return await _start_oauth(request, invite=invite, terms=terms)
 
+    @app.get("/auth/providers")
+    def auth_providers() -> dict[str, bool]:
+        return {
+            "google": bool(
+                os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")
+            ),
+            "apple": apple_auth.AppleConfig.from_env() is not None,
+        }
+
+    @app.get("/auth/apple", response_model=None)
+    async def auth_apple(
+        request: Request,
+        invite: Annotated[str | None, Query()] = None,
+        terms: bool = False,
+    ) -> Response:
+        config = apple_auth.AppleConfig.from_env()
+        if config is None:
+            raise _api_error(
+                503,
+                "auth_not_configured",
+                "Sign in with Apple is not configured",
+            )
+        if invite and not terms:
+            return RedirectResponse(
+                f"/auth/login?invite={quote(invite)}",
+                status_code=303,
+            )
+        if invite:
+            request.session["invite_token"] = invite
+        else:
+            request.session.pop("invite_token", None)
+        request.session["terms_accepted"] = bool(terms)
+        state = secrets.token_urlsafe(32)
+        nonce = secrets.token_urlsafe(32)
+        request.session["apple_state"] = state
+        request.session["apple_nonce"] = nonce
+        redirect_uri = f"{_request_origin(request)}/auth/apple/callback"
+        return RedirectResponse(
+            apple_auth.authorization_url(
+                config,
+                redirect_uri=redirect_uri,
+                state=state,
+                nonce=nonce,
+            ),
+            status_code=303,
+        )
+
+    @app.post("/auth/apple/callback", response_model=None)
+    async def auth_apple_callback(request: Request) -> Response:
+        config = apple_auth.AppleConfig.from_env()
+        if config is None:
+            raise _api_error(
+                503,
+                "auth_not_configured",
+                "Sign in with Apple is not configured",
+            )
+        form = await request.form()
+        state = form.get("state")
+        expected_state = request.session.pop("apple_state", None)
+        nonce = request.session.pop("apple_nonce", None)
+        if not state or state != expected_state:
+            raise _api_error(400, "auth_failed", "Sign-in failed. Please try again.")
+        code = form.get("code")
+        if not code:
+            raise _api_error(400, "auth_failed", "Sign-in failed. Please try again.")
+        redirect_uri = f"{_request_origin(request)}/auth/apple/callback"
+        try:
+            tokens = await run_in_threadpool(
+                apple_auth.exchange_code,
+                config,
+                code=str(code),
+                redirect_uri=redirect_uri,
+            )
+            claims = await run_in_threadpool(
+                apple_auth.verify_id_token,
+                config,
+                tokens["id_token"],
+                nonce=nonce,
+            )
+        except apple_auth.AppleAuthError:
+            logger.exception("Apple sign-in failed")
+            raise _api_error(400, "auth_failed", "Sign-in failed. Please try again.") from None
+        email = claims.get("email")
+        email_verified_value = claims.get("email_verified")
+        email_verified = email_verified_value is True or str(email_verified_value).lower() == "true"
+        invite_token = request.session.pop("invite_token", None)
+        terms_accepted = bool(request.session.pop("terms_accepted", False))
+        conn = db.connect()
+        try:
+            result = auth.complete_sign_in(
+                conn,
+                issuer=apple_auth.APPLE_ISSUER,
+                subject=str(claims["sub"]),
+                email=email if isinstance(email, str) else None,
+                email_verified=email_verified,
+                name=apple_auth.parse_user_name(form.get("user")),
+                invite_token=invite_token,
+                terms_accepted=terms_accepted,
+            )
+        finally:
+            conn.close()
+        return _sign_in_redirect(result)
+
     @app.get("/auth/callback", name="auth_callback")
     async def auth_callback(request: Request) -> RedirectResponse:
         client = request.app.state.oauth_client
@@ -406,19 +529,7 @@ def create_app() -> FastAPI:
         finally:
             conn.close()
 
-        if result.status != "ok" or result.session_token is None:
-            reason = result.reason or result.status
-            response = RedirectResponse(
-                f"/auth/needs-invite?reason={reason}",
-                status_code=303,
-            )
-            if result.session_token is not None:
-                _set_session_cookie(response, result.session_token)
-            return response
-
-        response = RedirectResponse("/", status_code=303)
-        _set_session_cookie(response, result.session_token)
-        return response
+        return _sign_in_redirect(result)
 
     @app.get("/auth/session")
     def auth_session(request: Request) -> dict[str, bool]:

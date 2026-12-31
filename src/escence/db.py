@@ -728,6 +728,18 @@ def delete_household(
     return cursor.rowcount == 1
 
 
+def find_user_id_by_email(
+    conn: psycopg.Connection,
+    email: str,
+) -> str | None:
+    """Look up an existing user by verified email (narrow security-definer helper)."""
+    row = conn.execute(
+        "SELECT find_user_id_by_email(%s) AS id",
+        (email,),
+    ).fetchone()
+    return str(row["id"]) if row and row.get("id") else None
+
+
 def delete_user(
     conn: psycopg.Connection,
     user_id: str,

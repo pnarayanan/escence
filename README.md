@@ -18,7 +18,7 @@ Early prototype. The tested path currently includes:
 
 - Gemini and Elorian Glimpse video adapters
 - Pydantic contracts, Postgres storage with household-scoped row-level security
-- Google OIDC sign-in, hashed server-side sessions, invite-only onboarding, and owner join invites
+- Google OIDC and optional Sign in with Apple, hashed server-side sessions, verified-email account linking, invite-only onboarding, and owner join invites
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with whole-word shelf-life matching, per-storage estimates (fridge/freezer/pantry/counter), and label-date preservation
 - Self-updating inventory: forgotten-ID matching, partial-scan protection, careful automatic `CONSUMED` after spaced misses, 7-day undo, expired-item “Used or tossed?” questions, restock detection, and storage moves
@@ -92,7 +92,7 @@ Tests and replay require no API keys. For live scans, fill in `GEMINI_API_KEY` a
 
 ### Sign-in and invites (local)
 
-The API and web UI use Google OIDC sign-in. In Google Cloud Console, create a Web application OAuth client with:
+The API and web UI support Google OIDC sign-in and optional Sign in with Apple. In Google Cloud Console, create a Web application OAuth client with:
 
 - Authorized redirect URI: `http://127.0.0.1:8000/auth/callback`
 - Scopes: `openid`, `email`, `profile`
@@ -106,6 +106,18 @@ ESCENCE_APP_ORIGIN=http://127.0.0.1:8000
 ESCENCE_SESSION_SECRET=a-long-random-value
 ```
 
+For Sign in with Apple, create an Apple Developer Services ID (for example `app.escence.web`) with return URL `https://app.escence.app/auth/apple/callback`, a Sign in with Apple key (`.p8`), and set:
+
+```bash
+APPLE_CLIENT_ID=app.escence.web
+APPLE_TEAM_ID=...
+APPLE_KEY_ID=...
+APPLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+# or APPLE_PRIVATE_KEY_PATH=path/to/AuthKey_XXXXXXXXXX.p8
+```
+
+The Apple button appears only when all Apple variables are configured. Accounts with the same verified email are linked across Google and Apple sign-in; Apple's Hide My Email relay address will not match an invite sent to a normal email address.
+
 Create the first new-household invite from the operator CLI:
 
 ```bash
@@ -115,7 +127,7 @@ uv run python -m escence.admin create-invite --email you@example.com --kind new_
 Start the API with `uv run python -m escence.api`, open the printed invite URL, and sign in with Google. Claiming the invite creates the household, four default locations (`fridge`, `freezer`, `pantry`, `counter`), and an owner membership. Household members can add custom locations (for example `Garage freezer`) from the web UI or `POST /locations`; the scan picker and inventory sections use the household's configured locations.
 
 Household owners can create join-household invites in the web UI under
-**Household → Invite someone to your household**, through
+**Account → Invite someone**, through
 `POST /households/{household_id}/invites`, or locally through:
 
 ```bash
@@ -192,7 +204,10 @@ Auth endpoints:
 
 - `GET /auth/login` — start Google OIDC sign-in; with `?invite=<token>` shows the sign-up consent page (terms checkbox) first
 - `GET /auth/google` — start Google OIDC sign-in for an invite after terms acceptance (`invite`, `terms=1`)
-- `GET /auth/callback` — OIDC callback; records terms acceptance for invite sign-ups
+- `GET /auth/apple` — start Sign in with Apple (`invite`, `terms=1`); requires Apple Developer env vars
+- `POST /auth/apple/callback` — Apple form_post callback; verifies Apple ID token and links by verified email
+- `GET /auth/providers` — public availability of configured sign-in providers (`google`, `apple`)
+- `GET /auth/callback` — Google OIDC callback; records terms acceptance for invite sign-ups
 - `GET /auth/needs-invite` — invite-required page
 - `POST /auth/logout` — revoke and clear the session
 - `GET /auth/me` — current user, household, role, timezone, and `scan_mode` (`sync` or `queue`)

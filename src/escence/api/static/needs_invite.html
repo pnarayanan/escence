@@ -26,6 +26,10 @@
             <img class="google-g" src="/static/google-g.svg" alt="">
             <span>Continue with Google</span>
           </a>
+          <a class="apple-btn apple-auth-option" href="/auth/apple" hidden>
+            <img class="apple-icon" src="/static/apple-logo.svg" alt="">
+            <span>Continue with Apple</span>
+          </a>
           <form method="post" action="/auth/logout">
             <button type="submit" class="btn secondary">Sign out</button>
           </form>
@@ -46,6 +50,15 @@
         const note = document.getElementById("orphan-account-note");
         const button = document.getElementById("delete-orphan-account");
         if (!section || !note || !button) return;
+        fetch("/auth/providers")
+          .then((response) => (response.ok ? response.json() : null))
+          .then((providers) => {
+            if (!providers) return;
+            document.querySelectorAll(".apple-auth-option").forEach((control) => {
+              control.hidden = !providers.apple;
+            });
+          })
+          .catch(() => {});
         try {
           const response = await fetch("/auth/session");
           if (!response.ok) return;

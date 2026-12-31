@@ -371,6 +371,46 @@ h3 {
   flex-shrink: 0;
 }
 
+.apple-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-height: 2.65rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid #000;
+  border-radius: 4px;
+  background: #000;
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 0.9rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.apple-btn:hover {
+  background: #1d1d1f;
+  border-color: #1d1d1f;
+}
+
+.apple-btn:focus-visible {
+  outline: 3px solid rgb(26 115 232 / 35%);
+  outline-offset: 2px;
+}
+
+.apple-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+}
+
+.apple-btn[hidden] {
+  display: none !important;
+}
+
 .auth-dialog {
   width: min(430px, calc(100% - 2rem));
   max-width: none;

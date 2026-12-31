@@ -267,8 +267,10 @@ def test_web_ui_is_served() -> None:
     assert 'id="household-id"' in index.text
     assert 'id="invite-form"' in index.text
     assert "/static/google-g.svg" in index.text
+    assert "/static/apple-logo.svg" in index.text
     assert 'id="auth-dialog"' in index.text
     assert "Continue with Google" in index.text
+    assert "Continue with Apple" in index.text
     assert "/static/auth-modal.js" in index.text
     assert 'href="/terms"' in index.text
     assert 'href="/privacy"' in index.text
@@ -298,6 +300,8 @@ def test_landing_page_served_on_apex_host() -> None:
     assert ">Sign up</a>" in landing.text
     assert ">Log in</a>" in landing.text
     assert 'id="auth-dialog"' in landing.text
+    assert "/static/apple-logo.svg" in landing.text
+    assert "Continue with Apple" in landing.text
     assert "/static/auth-modal.js" in landing.text
     assert 'href="/terms"' in landing.text
     assert 'href="/privacy"' in landing.text

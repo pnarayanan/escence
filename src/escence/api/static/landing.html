@@ -186,11 +186,15 @@
           <span>I agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</span>
         </label>
         <p class="small-note auth-terms-error" id="auth-terms-error" hidden>Please agree to the Terms and Privacy Policy to continue.</p>
-        <a class="google-btn auth-dialog-google" id="auth-dialog-continue" href="https://app.escence.app/auth/login">
+        <a class="google-btn auth-dialog-google" id="auth-dialog-continue" data-auth-provider="google" data-auth-continue href="https://app.escence.app/auth/login">
           <img class="google-g" src="/static/google-g.svg" alt="">
           <span>Continue with Google</span>
         </a>
-        <p class="small-note">Escence is invite-only. Use the Google account that received your invite.</p>
+        <a class="apple-btn auth-dialog-google apple-auth-option" data-auth-provider="apple" data-auth-continue href="https://app.escence.app/auth/apple" hidden>
+          <img class="apple-icon" src="/static/apple-logo.svg" alt="">
+          <span>Continue with Apple</span>
+        </a>
+        <p class="small-note">Escence is invite-only. Use the account that received your invite.</p>
         <p class="small-note">
           By continuing, you agree to our <a href="/terms">Terms</a> and
           <a href="/privacy">Privacy Policy</a>.
