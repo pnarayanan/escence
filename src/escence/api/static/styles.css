@@ -860,9 +860,12 @@ button.ok:hover:not(:disabled) {
   min-width: 0;
 }
 
-.shopping-form button {
+.shopping-form button[type="submit"] {
   width: auto;
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
 }
 
 /* Compact scan bar */

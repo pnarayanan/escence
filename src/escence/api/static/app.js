@@ -167,10 +167,10 @@ function actionButtons(item) {
     );
   }
   buttons.push(
-    `<button type="button" class="small warn" data-action="consumed" data-id="${escapeHtml(item.id)}">Consumed</button>`
+    `<button type="button" class="small warn" data-action="consumed" data-id="${escapeHtml(item.id)}" title="Used or eaten">Consumed</button>`
   );
   buttons.push(
-    `<button type="button" class="small danger" data-action="wasted" data-id="${escapeHtml(item.id)}">Wasted</button>`
+    `<button type="button" class="small danger" data-action="wasted" data-id="${escapeHtml(item.id)}" title="Tossed, spoiled, or discarded">Wasted</button>`
   );
   return `<div class="actions">${buttons.join("")}</div>`;
 }
