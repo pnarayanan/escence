@@ -868,6 +868,113 @@ button.ok:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+.today-actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+.today-next {
+  margin: 0;
+}
+
+.item-menu {
+  position: relative;
+}
+
+.item-menu > summary {
+  list-style: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink-soft);
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.item-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.item-menu[open] > summary {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+
+.item-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.35rem);
+  z-index: 8;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--shadow-soft);
+  white-space: nowrap;
+}
+
+.item-menu-panel button {
+  width: 100%;
+}
+
+.kitchen-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(22 69 63 / 3%);
+}
+
+.kitchen-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.68rem 0.8rem;
+}
+
+.kitchen-summary::-webkit-details-marker {
+  display: none;
+}
+
+.kitchen-summary-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.kitchen-summary .item-name {
+  font-weight: 800;
+}
+
+.kitchen-body {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.65rem 0.8rem 0.8rem;
+  border-top: 1px solid var(--line);
+}
+
+.kitchen-body .actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.location-freshness {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
 /* Compact scan bar */
 
 .scan-card form {

@@ -175,18 +175,64 @@ function actionButtons(item) {
   return `<div class="actions">${buttons.join("")}</div>`;
 }
 
-function formatItemExpiry(item) {
+function formatItemName(value) {
+  const text = String(value ?? "").trim();
+  if (!text) {
+    return "";
+  }
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function expiryDate(item) {
   if (!item.expires_at) {
-    return "no date yet";
+    return null;
   }
   const parts = String(item.expires_at).split("-").map(Number);
   if (parts.length !== 3 || parts.some((part) => Number.isNaN(part))) {
-    return "no date yet";
+    return null;
   }
-  const expiry = new Date(parts[0], parts[1] - 1, parts[2]);
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
+function daysUntilExpiry(item) {
+  const expiry = expiryDate(item);
+  if (!expiry) {
+    return null;
+  }
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const days = Math.round((expiry - today) / 86400000);
+  return Math.round((expiry - today) / 86400000);
+}
+
+function formatRelativeTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "recently";
+  }
+  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days < 7) {
+    return `${days} day${days === 1 ? "" : "s"} ago`;
+  }
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function formatItemExpiry(item) {
+  const expiry = expiryDate(item);
+  if (!expiry) {
+    return "";
+  }
+  const days = daysUntilExpiry(item);
   const formatted = expiry.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
@@ -222,7 +268,8 @@ function renderItem(item, { showLocation = true, unidentified = false } = {}) {
   if (showLocation && item.storage_location) {
     meta.push(escapeHtml(formatLocation(item.storage_location)));
   }
-  const displayName = unidentified ? "Unidentified item" : item.name;
+  const displayName = unidentified ? "Unidentified item" : formatItemName(item.name);
+  const expiry = formatItemExpiry(item);
   const statusBadge =
     item.status !== "PRESENT"
       ? `<span class="badge badge-${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>`
@@ -232,7 +279,7 @@ function renderItem(item, { showLocation = true, unidentified = false } = {}) {
       <div class="item-main">
         <div class="item-title">
           <span>${escapeHtml(displayName)}</span>
-          <span class="item-expiry">· ${escapeHtml(formatItemExpiry(item))}</span>
+          ${expiry ? `<span class="item-expiry">· ${escapeHtml(expiry)}</span>` : ""}
           ${statusBadge}
         </div>
         ${meta.length ? `<div class="meta">${meta.join(" · ")}</div>` : ""}
@@ -250,7 +297,37 @@ function renderList(container, items, emptyText, options = {}) {
   container.innerHTML = items.map((item) => renderItem(item, options)).join("");
 }
 
-function renderInventory(items, configuredLocations) {
+function renderKitchenItem(item) {
+  const expiry = formatItemExpiry(item);
+  const meta = [];
+  if (item.quantity_note) {
+    meta.push(escapeHtml(item.quantity_note));
+  }
+  if (item.brand) {
+    meta.push(escapeHtml(item.brand));
+  }
+  const statusBadge =
+    item.status !== "PRESENT"
+      ? `<span class="badge badge-${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>`
+      : "";
+  return `
+    <details class="kitchen-item">
+      <summary class="kitchen-summary">
+        <span class="kitchen-summary-main">
+          <span class="item-name">${escapeHtml(formatItemName(item.name))}</span>
+          ${expiry ? `<span class="item-expiry">· ${escapeHtml(expiry)}</span>` : ""}
+        </span>
+        ${statusBadge}
+      </summary>
+      <div class="kitchen-body">
+        ${meta.length ? `<div class="meta">${meta.join(" · ")}</div>` : ""}
+        ${actionButtons(item)}
+      </div>
+    </details>
+  `;
+}
+
+function renderInventory(items, configuredLocations, scans = []) {
   const allActive = items.filter((item) => !isResolved(item));
   const active = allActive.filter((item) => item.identified !== false);
   const unidentified = allActive.filter((item) => item.identified === false);
@@ -260,6 +337,17 @@ function renderInventory(items, configuredLocations) {
   if (!items.length) {
     inventoryList.innerHTML = `<p class="muted">No inventory yet. Run a scan to get started.</p>`;
     return;
+  }
+
+  const latestScanByLocation = new Map();
+  for (const scan of scans || []) {
+    if (
+      scan.status === "COMPLETED" &&
+      scan.location &&
+      !latestScanByLocation.has(scan.location)
+    ) {
+      latestScanByLocation.set(scan.location, scan);
+    }
   }
 
   const groups = new Map(configuredLocations.map((name) => [name, []]));
@@ -282,13 +370,21 @@ function renderInventory(items, configuredLocations) {
     ? entries.filter(([, groupItems]) => groupItems.length > 0)
     : entries;
   const sections = visibleEntries.map(([location, groupItems]) => {
+    const displayLocation = formatLocation(location);
+    const latestScan = latestScanByLocation.get(location);
+    const freshness = latestScan
+      ? `${displayLocation} scanned ${formatRelativeTime(latestScan.created_at)}`
+      : `${displayLocation} not scanned yet`;
     const body = groupItems.length
-      ? groupItems.map((item) => renderItem(item, { showLocation: false })).join("")
+      ? groupItems.map(renderKitchenItem).join("")
       : `<p class="muted location-empty">Nothing here yet.</p>`;
     return `
       <section class="location-section">
         <div class="location-head">
-          <h3>${escapeHtml(formatLocation(location))}</h3>
+          <div>
+            <h3>${escapeHtml(displayLocation)}</h3>
+            <span class="location-freshness">${escapeHtml(freshness)}</span>
+          </div>
           <span class="location-count">${groupItems.length}</span>
         </div>
         <div class="item-list">${body}</div>
@@ -427,16 +523,50 @@ function sortForKitchen(items) {
   });
 }
 
+function todayActions(item) {
+  return `
+    <div class="actions today-actions">
+      <button type="button" class="small ok" data-action="consumed" data-id="${escapeHtml(item.id)}" title="Used or eaten">Used it</button>
+      <details class="item-menu">
+        <summary aria-label="More actions" title="More actions">…</summary>
+        <div class="item-menu-panel">
+          <button type="button" class="small danger" data-action="wasted" data-id="${escapeHtml(item.id)}">Tossed</button>
+        </div>
+      </details>
+    </div>
+  `;
+}
+
+function todayRow(item, extraMeta = "") {
+  const expiry = formatItemExpiry(item);
+  const meta = [];
+  if (item.storage_location) {
+    meta.push(escapeHtml(formatLocation(item.storage_location)));
+  }
+  if (extraMeta) {
+    meta.push(escapeHtml(extraMeta));
+  }
+  return `
+    <article class="item today-item">
+      <div class="item-main">
+        <div class="item-title">
+          <span>${escapeHtml(formatItemName(item.name))}</span>
+          ${expiry ? `<span class="item-expiry">· ${escapeHtml(expiry)}</span>` : ""}
+        </div>
+        ${meta.length ? `<div class="meta">${meta.join(" · ")}</div>` : ""}
+      </div>
+      ${todayActions(item)}
+    </article>
+  `;
+}
+
 function renderToday(inventory, digest) {
   const questionRows = [];
   for (const item of digest.auto_resolved || []) {
     questionRows.push(`
       <article class="item resolved">
         <div class="item-main">
-          <div class="item-title">
-            <span>${escapeHtml(item.name)}</span>
-            <span class="item-expiry">· ${escapeHtml(formatItemExpiry(item))}</span>
-          </div>
+          <div class="item-title"><span>${escapeHtml(formatItemName(item.name))}</span></div>
           <div class="meta">We think you finished this. Undo if it’s still there.</div>
         </div>
         <div class="actions">
@@ -450,15 +580,12 @@ function renderToday(inventory, digest) {
       <article class="item">
         <div class="item-main">
           <div class="item-title">
-            <span>${escapeHtml(item.name)}</span>
-            <span class="item-expiry">· ${escapeHtml(formatItemExpiry(item))}</span>
+            <span>${escapeHtml(formatItemName(item.name))}</span>
+            ${formatItemExpiry(item) ? `<span class="item-expiry">· ${escapeHtml(formatItemExpiry(item))}</span>` : ""}
           </div>
           <div class="meta">Past its date — did you use it or toss it?</div>
         </div>
-        <div class="actions">
-          <button type="button" class="small warn" data-action="consumed" data-id="${escapeHtml(item.id)}">Used</button>
-          <button type="button" class="small danger" data-action="wasted" data-id="${escapeHtml(item.id)}">Tossed</button>
-        </div>
+        ${todayActions(item)}
       </article>
     `);
   }
@@ -468,16 +595,29 @@ function renderToday(inventory, digest) {
   const active = inventory.filter(
     (item) => !isResolved(item) && item.identified !== false && !item.pending_question
   );
-  const useFirst = sortForKitchen(active.filter((item) => item.expires_at)).slice(0, 5);
+  const dated = active
+    .map((item) => ({ item, days: daysUntilExpiry(item) }))
+    .filter((entry) => entry.days !== null);
+  const urgent = dated
+    .filter((entry) => entry.days <= 3)
+    .sort((a, b) => a.days - b.days || a.item.name.localeCompare(b.item.name))
+    .slice(0, 5);
   const isEmpty = inventory.length === 0;
   todayEmpty.hidden = !isEmpty;
   todayUseBlock.hidden = isEmpty && questionRows.length === 0;
-  if (useFirst.length) {
-    todayUseList.innerHTML = useFirst
-      .map((item) => renderItem(item, { showLocation: true }))
-      .join("");
+
+  if (urgent.length) {
+    todayUseList.innerHTML = urgent.map((entry) => todayRow(entry.item)).join("");
+  } else if (dated.length) {
+    const next = [...dated].sort(
+      (a, b) => a.days - b.days || a.item.name.localeCompare(b.item.name)
+    )[0];
+    const dayLabel = `${next.days} day${next.days === 1 ? "" : "s"}`;
+    todayUseList.innerHTML = `<p class="muted today-next">Nothing urgent. ${escapeHtml(
+      formatItemName(next.item.name)
+    )} is next, in ${dayLabel}.</p>`;
   } else if (!isEmpty) {
-    todayUseList.innerHTML = `<p class="muted">Nothing needs using right now.</p>`;
+    todayUseList.innerHTML = `<p class="muted today-next">Nothing urgent right now.</p>`;
   } else {
     todayUseList.innerHTML = "";
   }
@@ -526,7 +666,7 @@ async function refresh() {
     renderLocationOptions();
     renderToday(inventory, digest);
     renderShopping(shopping);
-    renderInventory(inventory, locations);
+    renderInventory(inventory, locations, scans);
     renderScans(scans);
   } catch (error) {
     scanStatus.textContent = `Could not load data: ${error.message}`;
