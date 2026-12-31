@@ -258,6 +258,8 @@ def test_web_ui_is_served() -> None:
     assert 'id="today-use-list"' in index.text
     assert "What’s in your kitchen" in index.text
     assert 'id="location-select"' in index.text
+    assert 'id="provider-select"' in index.text
+    assert "Advanced options" in index.text
     assert 'id="new-location-input"' in index.text
     assert 'id="new-location-kind"' in index.text
     assert 'id="timezone-input"' in index.text

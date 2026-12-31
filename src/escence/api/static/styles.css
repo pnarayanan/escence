@@ -889,6 +889,10 @@ button.ok:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+.scan-advanced {
+  grid-column: 1 / -1;
+}
+
 /* Lists and items */
 
 .item-list {

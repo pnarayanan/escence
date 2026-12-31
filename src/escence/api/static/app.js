@@ -833,7 +833,7 @@ refreshButton.addEventListener("click", refresh);
 
 startScanButton.addEventListener("click", () => {
   document.getElementById("scan-section").scrollIntoView({ behavior: "smooth", block: "start" });
-  videoInput.focus();
+  videoInput.click();
 });
 
 shoppingForm.addEventListener("submit", async (event) => {

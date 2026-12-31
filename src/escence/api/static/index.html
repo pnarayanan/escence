@@ -166,13 +166,32 @@
                 <option value="" selected disabled>Loading locations…</option>
               </select>
             </label>
-            <input type="hidden" id="provider-select" value="">
-            <input type="hidden" id="tier-select" value="routine">
             <label>
               Optional note
               <input id="note-input" name="note" type="text" placeholder="e.g. finished the spinach">
             </label>
             <button type="submit" id="scan-button" class="btn primary full">Run scan</button>
+            <details class="advanced-options scan-advanced">
+              <summary>Advanced options</summary>
+              <div class="grid two">
+                <label>
+                  Provider
+                  <select name="provider" id="provider-select">
+                    <option value="">Default (Gemini)</option>
+                    <option value="gemini">Gemini</option>
+                    <option value="glimpse">Glimpse (slower)</option>
+                  </select>
+                </label>
+                <label>
+                  Tier
+                  <select name="tier" id="tier-select">
+                    <option value="routine" selected>Routine</option>
+                    <option value="thorough">Thorough</option>
+                    <option value="reanalyze">Reanalyze</option>
+                  </select>
+                </label>
+              </div>
+            </details>
           </form>
           <details class="location-manager">
             <summary>Add another location</summary>
