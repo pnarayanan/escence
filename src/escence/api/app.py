@@ -75,6 +75,25 @@ def _api_error(status_code: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, "message": message})
 
 
+def _session_cookie_max_age() -> int:
+    return (
+        int(os.environ.get("ESCENCE_SESSION_TTL_DAYS", str(auth.DEFAULT_SESSION_TTL_DAYS)))
+        * 86400
+    )
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        auth.SESSION_COOKIE_NAME,
+        token,
+        max_age=_session_cookie_max_age(),
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path="/",
+    )
+
+
 def _build_oauth_client():
     client_id = os.environ.get("GOOGLE_CLIENT_ID")
     client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
@@ -107,6 +126,21 @@ def get_current_context(request: Request) -> RequestContext:
     if context is None:
         raise _api_error(401, "not_authenticated", "Sign in required")
     return context
+
+
+def get_authenticated_user(request: Request) -> str:
+    """Resolve a valid session to a user ID even if they have no household."""
+    raw_token = request.cookies.get(auth.SESSION_COOKIE_NAME)
+    if not raw_token:
+        raise _api_error(401, "not_authenticated", "Sign in required")
+    conn = db.connect()
+    try:
+        user_id = auth.get_session_user_id(conn, raw_token)
+    finally:
+        conn.close()
+    if user_id is None:
+        raise _api_error(401, "not_authenticated", "Sign in required")
+    return user_id
 
 
 def _scan_summary(scan: ScanRecord) -> ScanSummary:
@@ -344,29 +378,33 @@ def create_app() -> FastAPI:
 
         if result.status != "ok" or result.session_token is None:
             reason = result.reason or result.status
-            return RedirectResponse(
+            response = RedirectResponse(
                 f"/auth/needs-invite?reason={reason}",
                 status_code=303,
             )
+            if result.session_token is not None:
+                _set_session_cookie(response, result.session_token)
+            return response
 
-        max_age = int(
-            os.environ.get("ESCENCE_SESSION_TTL_DAYS", str(auth.DEFAULT_SESSION_TTL_DAYS))
-        ) * 86400
         response = RedirectResponse("/", status_code=303)
-        response.set_cookie(
-            auth.SESSION_COOKIE_NAME,
-            result.session_token,
-            max_age=max_age,
-            httponly=True,
-            secure=True,
-            samesite="lax",
-            path="/",
-        )
+        _set_session_cookie(response, result.session_token)
         return response
+
+    @app.get("/auth/session")
+    def auth_session(request: Request) -> dict[str, bool]:
+        raw_token = request.cookies.get(auth.SESSION_COOKIE_NAME)
+        if not raw_token:
+            return {"authenticated": False}
+        conn = db.connect()
+        try:
+            user_id = auth.get_session_user_id(conn, raw_token)
+        finally:
+            conn.close()
+        return {"authenticated": user_id is not None}
 
     @app.delete("/auth/account", status_code=204)
     def delete_account(
-        context: Annotated[RequestContext, Depends(get_current_context)],
+        user_id: Annotated[str, Depends(get_authenticated_user)],
     ) -> Response:
         cfg = load_config()
         object_storage = None
@@ -374,8 +412,7 @@ def create_app() -> FastAPI:
             object_storage = _storage_for(cfg)
         try:
             service.delete_account(
-                context.user_id,
-                household_id=context.household_id,
+                user_id,
                 storage=object_storage,
             )
         except storage.StorageError:

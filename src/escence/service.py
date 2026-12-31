@@ -459,7 +459,7 @@ def delete_household(
 def delete_account(
     user_id: str,
     *,
-    household_id: str,
+    household_id: str | None = None,
     storage: ObjectStorage | None = None,
     config_path: str | Path | None = None,
 ) -> bool:

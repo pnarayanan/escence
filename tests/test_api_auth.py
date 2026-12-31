@@ -8,7 +8,7 @@ import pytest
 from fastapi.responses import RedirectResponse
 from fastapi.testclient import TestClient
 
-from escence import auth
+from escence import auth, service
 from escence.api.app import create_app
 
 ISSUER = "https://accounts.google.com"
@@ -107,6 +107,44 @@ def test_oidc_login_without_invite_shows_needs_invite() -> None:
     assert "Continue with Google" in needs_invite.text
     assert 'action="/auth/logout"' in needs_invite.text
     assert "/static/google-g.svg" in needs_invite.text
+
+
+def test_orphaned_existing_user_gets_session_to_delete_account(
+    admin_conn,
+    make_household,
+) -> None:
+    household = make_household(
+        house_name="Orphan OIDC",
+        email="orphan-oidc@example.com",
+    )
+    admin_conn.execute(
+        """
+        INSERT INTO identities (user_id, issuer, subject)
+        VALUES (%s, %s, %s)
+        """,
+        (household["user_id"], ISSUER, "orphan-subject"),
+    )
+    assert service.delete_household(household["household_id"]) is True
+
+    app = _oauth_app(_claims("orphan-subject", "orphan-oidc@example.com"))
+    client = TestClient(app, base_url="https://testserver", follow_redirects=False)
+    client.get("/auth/login")
+    callback = client.get("/auth/callback")
+    assert callback.status_code == 303
+    assert callback.headers["location"].startswith("/auth/needs-invite")
+    assert auth.SESSION_COOKIE_NAME in client.cookies
+    assert client.get("/auth/session").json() == {"authenticated": True}
+    assert client.get("/auth/me").status_code == 401
+
+    deleted = client.delete(
+        "/auth/account",
+        headers={"Origin": "https://testserver"},
+    )
+    assert deleted.status_code == 204
+    assert admin_conn.execute(
+        "SELECT 1 FROM users WHERE id = %s",
+        (household["user_id"],),
+    ).fetchone() is None
 
 
 def test_production_disables_docs(monkeypatch: pytest.MonkeyPatch) -> None:

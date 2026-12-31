@@ -34,7 +34,45 @@
           Trying a different Google account? Sign out, then sign in with the account
           that received the invite.
         </p>
+        <div id="orphan-account" hidden>
+          <p class="small-note" id="orphan-account-note"></p>
+          <button type="button" id="delete-orphan-account" class="btn primary">Delete my account</button>
+        </div>
       </section>
     </main>
+    <script>
+      (async () => {
+        const section = document.getElementById("orphan-account");
+        const note = document.getElementById("orphan-account-note");
+        const button = document.getElementById("delete-orphan-account");
+        if (!section || !note || !button) return;
+        try {
+          const response = await fetch("/auth/session");
+          if (!response.ok) return;
+          const session = await response.json();
+          if (!session.authenticated) return;
+          note.textContent = "You are signed in, but your account is not attached to a household. You can delete your account below.";
+          section.hidden = false;
+          button.addEventListener("click", async () => {
+            const answer = window.prompt("Delete your account permanently? This cannot be undone.\n\nType DELETE to confirm.");
+            if (answer !== "DELETE") return;
+            button.disabled = true;
+            try {
+              const deleted = await fetch("/auth/account", { method: "DELETE" });
+              if (!deleted.ok) {
+                const payload = await deleted.json().catch(() => null);
+                throw new Error((payload && payload.detail && payload.detail.message) || `Request failed (${deleted.status})`);
+              }
+              window.location = "/";
+            } catch (error) {
+              window.alert(`Could not delete account: ${error.message}`);
+              button.disabled = false;
+            }
+          });
+        } catch {
+          // Leave the account-deletion option hidden if session check fails.
+        }
+      })();
+    </script>
   </body>
 </html>

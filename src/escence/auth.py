@@ -97,11 +97,11 @@ def create_session(
     return token
 
 
-def get_session_context(
+def get_session_user_id(
     conn: psycopg.Connection,
     raw_token: str | None,
-) -> RequestContext | None:
-    """Resolve a raw session cookie to a verified user and household context."""
+) -> str | None:
+    """Resolve a raw session cookie to a verified user ID, regardless of membership."""
     if not raw_token:
         return None
     row = conn.execute(
@@ -114,9 +114,17 @@ def get_session_context(
         """,
         (_hash_token(raw_token),),
     ).fetchone()
-    if row is None:
+    return str(row["user_id"]) if row is not None else None
+
+
+def get_session_context(
+    conn: psycopg.Connection,
+    raw_token: str | None,
+) -> RequestContext | None:
+    """Resolve a raw session cookie to a verified user and household context."""
+    user_id = get_session_user_id(conn, raw_token)
+    if user_id is None:
         return None
-    user_id = str(row["user_id"])
     with conn.transaction():
         conn.execute(
             "SELECT set_config('app.user_id', %s, true)",
@@ -318,7 +326,13 @@ def complete_sign_in(
         elif invite is None:
             membership = _find_membership(conn, user_id)
             if membership is None:
-                return AuthResult(status="invite_required", reason="no_membership")
+                token = create_session(conn, user_id)
+                return AuthResult(
+                    status="invite_required",
+                    reason="no_membership",
+                    session_token=token,
+                    user_id=user_id,
+                )
             token = create_session(conn, user_id)
             return AuthResult(
                 status="ok",

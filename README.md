@@ -191,7 +191,8 @@ Auth endpoints:
 - `GET /auth/callback` — OIDC callback
 - `GET /auth/needs-invite` — invite-required page
 - `POST /auth/logout` — revoke and clear the session
-- `GET /auth/me` — current user, household, role, and `scan_mode` (`sync` or `queue`)
+- `GET /auth/me` — current user, household, role, timezone, and `scan_mode` (`sync` or `queue`)
+- `GET /auth/session` — whether a valid session exists (including accounts with no household)
 
 Authenticated data endpoints:
 
@@ -211,7 +212,7 @@ Authenticated data endpoints:
 - `POST /households/{household_id}/invites` — owner creates a join-household invite
 - `DELETE /scans/{scan_id}` — delete a completed/failed scan and its stored artifacts; inventory stays
 - `DELETE /households/{household_id}` — owner deletes the household, data, and stored artifacts
-- `DELETE /auth/account` — delete the signed-in account, transferring ownership or removing sole-member households
+- `DELETE /auth/account` — delete the signed-in account, transferring ownership or removing sole-member households; also available from `/auth/needs-invite` when an account has no household
 - `GET /privacy` — public plain-language privacy page
 - `GET /terms` — public plain-language terms of service
 - `GET /health` — public process health check

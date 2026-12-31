@@ -361,6 +361,32 @@ def test_delete_account_endpoint_removes_household_data_and_cookie(
     assert client.get("/auth/me").status_code == 401
 
 
+def test_orphaned_account_can_sign_in_and_delete_itself(
+    admin_conn,
+    make_household,
+    make_client,
+) -> None:
+    household = make_household(house_name="Orphaned account")
+    assert service.delete_household(household["household_id"]) is True
+    assert admin_conn.execute(
+        "SELECT 1 FROM users WHERE id = %s",
+        (household["user_id"],),
+    ).fetchone() is not None
+
+    client = make_client(household["user_id"])
+    assert client.get("/auth/session").json() == {"authenticated": True}
+    assert client.get("/auth/me").status_code == 401
+    assert "Delete my account" in client.get("/auth/needs-invite").text
+
+    deleted = client.delete("/auth/account")
+    assert deleted.status_code == 204
+    assert admin_conn.execute(
+        "SELECT 1 FROM users WHERE id = %s",
+        (household["user_id"],),
+    ).fetchone() is None
+    assert client.get("/auth/session").json() == {"authenticated": False}
+
+
 def test_delete_account_owner_promotes_remaining_member_and_keeps_household(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -25,6 +25,7 @@ EXPECTED_ROUTES = {
     ("GET", "/auth/callback"),
     ("POST", "/auth/logout"),
     ("GET", "/auth/me"),
+    ("GET", "/auth/session"),
     ("DELETE", "/auth/account"),
     ("POST", "/scans"),
     ("GET", "/scans"),
