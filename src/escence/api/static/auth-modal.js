@@ -12,9 +12,14 @@
   }
 
   const landingHosts = new Set(["escence.app", "www.escence.app"]);
-  const authBase = landingHosts.has(window.location.hostname)
-    ? "https://app.escence.app"
-    : "";
+  const port = window.location.port;
+  const localPort = port && port !== "80" && port !== "443";
+  let authBase = "";
+  if (landingHosts.has(window.location.hostname)) {
+    authBase = localPort
+      ? `${window.location.protocol}//127.0.0.1:${port}`
+      : "https://app.escence.app";
+  }
   continueLink.href = `${authBase}/auth/login`;
 
   const content = {
