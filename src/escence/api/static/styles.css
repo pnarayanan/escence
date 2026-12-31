@@ -220,6 +220,23 @@ h3 {
   padding-top: 0.6rem;
 }
 
+.account-panel-body .location-add-row {
+  flex-wrap: wrap;
+  margin-top: 0;
+}
+
+.account-panel-body .location-add-row input {
+  flex: 1 1 100%;
+}
+
+.account-panel-body .location-add-row select {
+  flex: 1;
+}
+
+.account-panel-body .location-add-row button {
+  flex-shrink: 0;
+}
+
 .account-panel-section .invite-form {
   grid-template-columns: 1fr;
 }
@@ -866,6 +883,26 @@ button.ok:hover:not(:disabled) {
   padding: 0.55rem 0.9rem;
   font-size: 0.78rem;
   white-space: nowrap;
+}
+
+.shopping-item {
+  align-items: center;
+}
+
+.shopping-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.shopping-check {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
 .today-actions {

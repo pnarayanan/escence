@@ -6,37 +6,9 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from escence.config import TierConfig
+from escence.pricing import TokenPricing as TokenPricing
+from escence.pricing import estimate_cost as estimate_cost
 from escence.schemas import ScanTier
-
-
-class TokenPricing(BaseModel):
-    """Per-million-token prices used to estimate benchmark cost."""
-
-    input_per_million_usd: float = Field(ge=0)
-    output_per_million_usd: float = Field(ge=0)
-    reasoning_per_million_usd: float | None = Field(default=None, ge=0)
-
-
-def estimate_cost(
-    input_tokens: int,
-    output_tokens: int,
-    reasoning_tokens: int,
-    pricing: TokenPricing | None,
-) -> float | None:
-    """Estimate run cost when pricing is available."""
-    if pricing is None:
-        return None
-    reasoning_rate = (
-        pricing.reasoning_per_million_usd
-        if pricing.reasoning_per_million_usd is not None
-        else pricing.output_per_million_usd
-    )
-    total = (
-        input_tokens * pricing.input_per_million_usd
-        + output_tokens * pricing.output_per_million_usd
-        + reasoning_tokens * reasoning_rate
-    ) / 1_000_000
-    return round(total, 8)
 
 
 class BenchmarkTarget(BaseModel):

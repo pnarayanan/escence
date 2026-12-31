@@ -48,7 +48,6 @@ const shoppingStatus = document.getElementById("shopping-status");
 const shareShoppingButton = document.getElementById("share-shopping-button");
 const inventoryList = document.getElementById("inventory-list");
 const inventoryCount = document.getElementById("inventory-count");
-const refreshButton = document.getElementById("refresh-button");
 
 let actionBusy = false;
 let locations = [];
@@ -183,6 +182,18 @@ function formatItemName(value) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+function formatQuantity(item) {
+  const raw = String(item.quantity_note ?? "").trim();
+  if (!raw) {
+    return "";
+  }
+  if (/^\d+$/.test(raw)) {
+    const count = Number(raw);
+    return count > 1 ? `${count} left` : "";
+  }
+  return raw;
+}
+
 function expiryDate(item) {
   if (!item.expires_at) {
     return null;
@@ -259,8 +270,9 @@ function formatItemExpiry(item) {
 function renderItem(item, { showLocation = true, unidentified = false } = {}) {
   const resolved = isResolved(item);
   const meta = [];
-  if (item.quantity_note) {
-    meta.push(escapeHtml(item.quantity_note));
+  const quantity = formatQuantity(item);
+  if (quantity) {
+    meta.push(escapeHtml(quantity));
   }
   if (item.brand && !unidentified) {
     meta.push(escapeHtml(item.brand));
@@ -300,8 +312,9 @@ function renderList(container, items, emptyText, options = {}) {
 function renderKitchenItem(item) {
   const expiry = formatItemExpiry(item);
   const meta = [];
-  if (item.quantity_note) {
-    meta.push(escapeHtml(item.quantity_note));
+  const quantity = formatQuantity(item);
+  if (quantity) {
+    meta.push(escapeHtml(quantity));
   }
   if (item.brand) {
     meta.push(escapeHtml(item.brand));
@@ -540,6 +553,10 @@ function todayActions(item) {
 function todayRow(item, extraMeta = "") {
   const expiry = formatItemExpiry(item);
   const meta = [];
+  const quantity = formatQuantity(item);
+  if (quantity) {
+    meta.push(escapeHtml(quantity));
+  }
   if (item.storage_location) {
     meta.push(escapeHtml(formatLocation(item.storage_location)));
   }
@@ -623,6 +640,38 @@ function renderToday(inventory, digest) {
   }
 }
 
+function relativeDayLabel(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "recently";
+  }
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = Math.round((today - day) / 86400000);
+  if (days <= 0) {
+    return "today";
+  }
+  if (days === 1) {
+    return "yesterday";
+  }
+  return `${days} days ago`;
+}
+
+function shoppingReason(entry) {
+  const when = relativeDayLabel(entry.created_at);
+  if (entry.last_outcome === "used") {
+    return `finished ${when}`;
+  }
+  if (entry.last_outcome === "wasted") {
+    return `tossed ${when} — buy less?`;
+  }
+  if (entry.last_outcome === "low") {
+    return "running low";
+  }
+  return "";
+}
+
 function renderShopping(items) {
   shoppingItems = items || [];
   if (!shoppingItems.length) {
@@ -631,22 +680,23 @@ function renderShopping(items) {
   }
   shoppingList.innerHTML = shoppingItems
     .map((entry) => {
-      let hint = "";
-      if (entry.last_outcome === "wasted") {
-        hint = "You tossed this last time. Buy less?";
-      } else if (entry.last_outcome === "low") {
-        hint = "Running low.";
-      }
+      const reason = shoppingReason(entry);
+      const displayName = formatItemName(entry.name);
       return `
         <article class="item shopping-item">
-          <div class="item-main">
-            <div class="item-title"><span>${escapeHtml(entry.name)}</span></div>
-            ${hint ? `<div class="meta">${escapeHtml(hint)}</div>` : ""}
+          <div class="shopping-main">
+            <input type="checkbox" class="shopping-check" data-shopping-action="purchased" data-id="${escapeHtml(entry.id)}" aria-label="Mark ${escapeHtml(displayName)} as purchased">
+            <div class="item-main">
+              <div class="item-title"><span>${escapeHtml(displayName)}</span></div>
+              ${reason ? `<div class="meta">${escapeHtml(reason)}</div>` : ""}
+            </div>
           </div>
-          <div class="actions">
-            <button type="button" class="small ok" data-shopping-action="purchased" data-id="${escapeHtml(entry.id)}">Got it</button>
-            <button type="button" class="small ghost" data-shopping-action="dismissed" data-id="${escapeHtml(entry.id)}">Dismiss</button>
-          </div>
+          <details class="item-menu">
+            <summary aria-label="More actions" title="More actions">…</summary>
+            <div class="item-menu-panel">
+              <button type="button" class="small ghost" data-shopping-action="dismissed" data-id="${escapeHtml(entry.id)}">Dismiss</button>
+            </div>
+          </details>
         </article>
       `;
     })
@@ -965,11 +1015,9 @@ scanForm.addEventListener("submit", async (event) => {
   } finally {
     window.clearInterval(timer);
     scanButton.disabled = false;
-    scanButton.textContent = "Run scan";
+    scanButton.textContent = "Scan";
   }
 });
-
-refreshButton.addEventListener("click", refresh);
 
 startScanButton.addEventListener("click", () => {
   document.getElementById("scan-section").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -999,18 +1047,17 @@ shoppingForm.addEventListener("submit", async (event) => {
   }
 });
 
-document.addEventListener("click", async (event) => {
-  const button = event.target.closest("button[data-shopping-action]");
-  if (!button || actionBusy) {
+async function updateShoppingItem(control) {
+  if (!control || actionBusy) {
     return;
   }
   actionBusy = true;
-  button.disabled = true;
+  control.disabled = true;
   try {
-    await api(`/shopping-list/${encodeURIComponent(button.dataset.id)}`, {
+    await api(`/shopping-list/${encodeURIComponent(control.dataset.id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: button.dataset.shoppingAction }),
+      body: JSON.stringify({ status: control.dataset.shoppingAction }),
     });
     await refresh();
   } catch (error) {
@@ -1018,6 +1065,20 @@ document.addEventListener("click", async (event) => {
     shoppingStatus.className = "status error visible";
   } finally {
     actionBusy = false;
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-shopping-action]");
+  if (button) {
+    updateShoppingItem(button);
+  }
+});
+
+document.addEventListener("change", (event) => {
+  const checkbox = event.target.closest("input[data-shopping-action]");
+  if (checkbox) {
+    updateShoppingItem(checkbox);
   }
 });
 
@@ -1212,6 +1273,18 @@ signOutButton.addEventListener("click", async () => {
 });
 
 restoreLastLocation();
+
+window.setInterval(() => {
+  if (!document.hidden && !appContent.hidden && !actionBusy) {
+    refresh();
+  }
+}, 30000);
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !appContent.hidden && !actionBusy) {
+    refresh();
+  }
+});
 
 (async () => {
   if (await refreshAuth()) {

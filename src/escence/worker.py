@@ -22,6 +22,7 @@ from escence import db, service
 from escence.adapters.base import ScanAdapter
 from escence.adapters.registry import build_adapter, resolve_tier_config
 from escence.config import AppConfig, TierConfig, load_config, load_dotenv
+from escence.pricing import apply_usage_cost
 from escence.schemas import (
     InventoryItem,
     ItemStatus,
@@ -261,7 +262,7 @@ class Worker:
             output = adapter.run_scan(request, tier_config)
             artifact = ScanArtifact(
                 result=output.result,
-                usage=output.usage,
+                usage=apply_usage_cost(output.usage, self._config.pricing),
                 raw_response=output.raw_response,
             )
         return artifact

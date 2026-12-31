@@ -33,7 +33,7 @@ Early prototype. The tested path currently includes:
 - Postgres-backed job queue and background worker with leases, retries, quiet-shutdown handling, and idempotent artifact reuse
 - Direct browser uploads to private Cloudflare R2 in hosted/queue mode, with presigned upload/download URLs
 - Video retention cleanup (30 days by default), plus scan, account, and household deletion including R2 artifacts
-- Global daily scan/spend cap, per-household daily quota, and readiness endpoint
+- Live cost estimates from configured per-model token prices; global daily scan/spend cap, per-household daily quota, and readiness endpoint
 - Plain-language privacy and terms pages served at `/privacy` and `/terms`, linked from auth and footers
 - Offline tests, Ruff checks, and GitHub Actions CI
 - Docker image and Render Blueprint for web + worker + Postgres; hosted scanning can be enabled after configuring the R2 bucket and secrets
@@ -280,7 +280,7 @@ Queue behaviour:
 - The worker claims jobs with leases, renews leases while the provider call runs, retries transient failures with exponential backoff, and fences stale workers before saving results.
 - After the provider responds, the worker saves the raw response + normalized result + usage artifact to R2. If the worker dies before finishing, a retry reuses that artifact instead of paying for a second model call.
 - Each household can have one active scan at a time and is limited to `api.daily_scan_limit` scans per UTC day (default 10).
-- A global UTC-day safety cap (`api.global_daily_scan_limit`, `api.global_daily_spend_cap_usd`) pauses new scans across all households.
+- A global UTC-day safety cap (`api.global_daily_scan_limit`, `api.global_daily_spend_cap_usd`) pauses new scans across all households. Spend uses `estimated_cost_usd`, calculated from configured `pricing` token rates; keep those rates current in `config.yaml`.
 - The worker also runs video retention cleanup at startup and every `retention.cleanup_interval_seconds`: videos older than `retention.video_days` (default 30) are deleted from local storage/R2 and marked `video_deleted_at`; scan results and raw model artifacts remain available.
 - Scan, account, and household deletion remove corresponding R2 objects; deleting a scan keeps inventory items and detaches their history references.
 

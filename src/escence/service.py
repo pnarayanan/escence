@@ -17,6 +17,7 @@ from escence.adapters.registry import build_adapter, resolve_tier_config
 from escence.config import AppConfig, load_config, load_dotenv
 from escence.diff_engine import process_scan
 from escence.presets import lookup_preset
+from escence.pricing import apply_usage_cost
 from escence.schemas import (
     Digest,
     InventoryItem,
@@ -890,6 +891,7 @@ def run_scan(
                 f"with {tier_cfg.provider}/{tier_cfg.model}..."
             )
         output = active_adapter.run_scan(request, tier_cfg)
+        output.usage = apply_usage_cost(output.usage, cfg.pricing)
 
         # Usage is recorded immediately after the provider responds, even if
         # saving the result fails later.

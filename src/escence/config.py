@@ -7,6 +7,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, Field
 
+from escence.pricing import TokenPricing
 from escence.schemas import ScanTier
 
 
@@ -68,6 +69,7 @@ class AppConfig(BaseModel):
     api: ApiConfig = Field(default_factory=ApiConfig)
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
+    pricing: dict[str, TokenPricing] = Field(default_factory=dict)
 
 
 def load_dotenv(env_path: str | Path = ".env") -> None:
@@ -106,9 +108,7 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
             raise ValueError("ESCENCE_STORAGE_BACKEND must be 'local' or 'r2'")
         storage_updates["backend"] = backend
     if storage_updates:
-        cfg = cfg.model_copy(
-            update={"storage": cfg.storage.model_copy(update=storage_updates)}
-        )
+        cfg = cfg.model_copy(update={"storage": cfg.storage.model_copy(update=storage_updates)})
 
     scanning_override = os.environ.get("ESCENCE_SCANNING_ENABLED")
     if scanning_override is not None:

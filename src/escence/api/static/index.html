@@ -31,6 +31,45 @@
                   <input id="timezone-input" type="text" autocomplete="off" placeholder="America/Los_Angeles">
                   <button type="button" id="save-timezone-button" class="ghost small">Save</button>
                 </div>
+                <details id="location-manager-account" class="account-panel-section">
+                  <summary>Add a location</summary>
+                  <div class="account-panel-body">
+                    <div class="location-add-row">
+                      <input id="new-location-input" type="text" maxlength="60" placeholder="e.g. Garage freezer" aria-label="New location name">
+                      <select id="new-location-kind" aria-label="Location type">
+                        <option value="fridge">Fridge</option>
+                        <option value="freezer">Freezer</option>
+                        <option value="pantry" selected>Pantry</option>
+                        <option value="counter">Counter</option>
+                      </select>
+                      <button type="button" id="add-location-button" class="btn secondary small">Add</button>
+                    </div>
+                    <div id="location-status" class="status" role="status" aria-live="polite"></div>
+                  </div>
+                </details>
+                <details class="account-panel-section">
+                  <summary>Scan options</summary>
+                  <div class="account-panel-body">
+                    <div class="grid two">
+                      <label>
+                        Provider
+                        <select name="provider" id="provider-select">
+                          <option value="">Default (Gemini)</option>
+                          <option value="gemini">Gemini</option>
+                          <option value="glimpse">Glimpse (slower)</option>
+                        </select>
+                      </label>
+                      <label>
+                        Tier
+                        <select name="tier" id="tier-select">
+                          <option value="routine" selected>Routine</option>
+                          <option value="thorough">Thorough</option>
+                          <option value="reanalyze">Reanalyze</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                </details>
                 <details id="invite-section" class="account-panel-section" hidden>
                   <summary>Invite someone</summary>
                   <div class="account-panel-body">
@@ -103,7 +142,6 @@
               <p class="eyebrow">Today</p>
               <h2>What to use first</h2>
             </div>
-            <button type="button" class="ghost" id="refresh-button">Refresh</button>
           </div>
           <div id="today-questions-block" class="today-block" hidden>
             <h3>Needs your call</h3>
@@ -170,43 +208,8 @@
               Optional note
               <input id="note-input" name="note" type="text" placeholder="e.g. finished the spinach">
             </label>
-            <button type="submit" id="scan-button" class="btn primary full">Run scan</button>
-            <details class="advanced-options scan-advanced">
-              <summary>Advanced options</summary>
-              <div class="grid two">
-                <label>
-                  Provider
-                  <select name="provider" id="provider-select">
-                    <option value="">Default (Gemini)</option>
-                    <option value="gemini">Gemini</option>
-                    <option value="glimpse">Glimpse (slower)</option>
-                  </select>
-                </label>
-                <label>
-                  Tier
-                  <select name="tier" id="tier-select">
-                    <option value="routine" selected>Routine</option>
-                    <option value="thorough">Thorough</option>
-                    <option value="reanalyze">Reanalyze</option>
-                  </select>
-                </label>
-              </div>
-            </details>
+            <button type="submit" id="scan-button" class="btn primary full">Scan</button>
           </form>
-          <details class="location-manager">
-            <summary>Add another location</summary>
-            <div class="location-add-row">
-              <input id="new-location-input" type="text" maxlength="60" placeholder="e.g. Garage freezer" aria-label="New location name">
-              <select id="new-location-kind" aria-label="Location type">
-                <option value="fridge">Fridge</option>
-                <option value="freezer">Freezer</option>
-                <option value="pantry" selected>Pantry</option>
-                <option value="counter">Counter</option>
-              </select>
-              <button type="button" id="add-location-button" class="btn secondary small">Add</button>
-            </div>
-            <div id="location-status" class="status" role="status" aria-live="polite"></div>
-          </details>
           <div id="scan-status" class="status" role="status" aria-live="polite"></div>
           <div id="scan-result"></div>
         </section>
