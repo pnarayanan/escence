@@ -70,6 +70,11 @@ def is_retryable_error(exc: Exception) -> bool:
         return True
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code in {429, 500, 502, 503, 504}
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        status_code = getattr(exc, "code", None)
+    if isinstance(status_code, int) and status_code in {429, 500, 502, 503, 504}:
+        return True
     return bool(_TEMPORARY_ERROR_RE.search(str(exc)))
 
 
@@ -175,6 +180,8 @@ class Worker:
                     scan.raw_response_path,
                     artifact.model_dump(mode="json"),
                 )
+            else:
+                logger.info("Reusing saved provider output for scan %s", lease.scan_id)
             self._record_usage_once(lease.household_id, artifact)
             return self._finish_job(lease, scan, artifact)
         except LeaseLostError as exc:
@@ -331,6 +338,11 @@ class Worker:
                     lease.lease_token,
                 ):
                     raise LeaseLostError("Job lease changed before completion")
+                logger.info(
+                    "Completed scan %s on attempt %s",
+                    lease.scan_id,
+                    lease.attempts,
+                )
                 return ProcessOutcome(
                     status="completed",
                     scan_id=lease.scan_id,
@@ -354,6 +366,14 @@ class Worker:
             delay = base * (2 ** (lease.attempts - 1))
             if delay > 0:
                 delay += delay * 0.2 * self._jitter()
+            logger.warning(
+                "Scheduling retry for scan %s in %.1fs (attempt %s/%s): %s",
+                lease.scan_id,
+                delay,
+                lease.attempts,
+                self._config.worker.max_attempts,
+                error_text,
+            )
             run_after = utc_now() + timedelta(seconds=delay)
             conn = db.connect()
             try:
@@ -392,6 +412,12 @@ class Worker:
                 error=error_text,
             )
 
+        logger.error(
+            "Giving up on scan %s after attempt %s: %s",
+            lease.scan_id,
+            lease.attempts,
+            error_text,
+        )
         conn = db.connect()
         try:
             with db.household_transaction(conn, lease.household_id):

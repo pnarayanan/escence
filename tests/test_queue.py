@@ -22,7 +22,7 @@ from escence.schemas import (
     UsageLog,
 )
 from escence.storage import scan_raw_response_key, scan_video_key
-from escence.worker import Worker
+from escence.worker import Worker, is_retryable_error
 
 
 class FakeAdapter:
@@ -504,8 +504,12 @@ def test_queue_expires_abandoned_uploads_and_enforces_daily_quota(
     monkeypatch.setenv("ESCENCE_CONFIG_PATH", str(config_path))
     monkeypatch.setenv("ESCENCE_STORAGE_BACKEND", "r2")
     monkeypatch.setattr(storage, "get_storage", lambda _cfg: fake_storage)
-    cfg = load_config(config_path).model_copy(
-        update={"api": load_config(config_path).api.model_copy(update={"daily_scan_limit": 2})}
+    base_cfg = load_config(config_path)
+    cfg = base_cfg.model_copy(
+        update={
+            "api": base_cfg.api.model_copy(update={"daily_scan_limit": 2}),
+            "storage": base_cfg.storage.model_copy(update={"upload_url_ttl_seconds": 1}),
+        }
     )
     app_module = importlib.import_module("escence.api.app")
     monkeypatch.setattr(app_module, "load_config", lambda: cfg)
@@ -524,7 +528,7 @@ def test_queue_expires_abandoned_uploads_and_enforces_daily_quota(
     assert first.status_code == 200
     first_id = first.json()["scan_id"]
     admin_conn.execute(
-        "UPDATE scans SET created_at = now() - interval '2 hours' WHERE id = %s",
+        "UPDATE scans SET created_at = date_trunc('day', now()) WHERE id = %s",
         (first_id,),
     )
 
@@ -541,6 +545,20 @@ def test_queue_expires_abandoned_uploads_and_enforces_daily_quota(
     third = queue_scan("third.mp4")
     assert third.status_code == 429
     assert third.json()["detail"]["code"] == "daily_scan_limit_reached"
+
+
+def test_retryable_error_detection_handles_provider_status_codes() -> None:
+    class ProviderUnavailable(Exception):
+        status_code = 503
+
+    class ProviderBadRequest(Exception):
+        status_code = 400
+
+    assert is_retryable_error(ProviderUnavailable("high demand"))
+    assert is_retryable_error(RuntimeError("google.genai.errors.ServerError: 503 UNAVAILABLE"))
+    assert is_retryable_error(TimeoutError("timed out"))
+    assert not is_retryable_error(ProviderBadRequest("invalid request"))
+    assert not is_retryable_error(ValueError("model returned invalid JSON"))
 
 
 def test_inventory_item_model_still_supports_custom_locations() -> None:

@@ -562,6 +562,7 @@ scanForm.addEventListener("submit", async (event) => {
       const latency = (data.latency_ms / 1000).toFixed(1);
       scanStatus.textContent = `Scan complete in ${latency}s — ${data.observations.length} observation(s).`;
     }
+    window.clearInterval(timer);
     scanStatus.className = "status success visible";
     renderScanResult(data);
     scanForm.reset();
@@ -569,6 +570,7 @@ scanForm.addEventListener("submit", async (event) => {
     fileName.textContent = "No file selected";
     await refresh();
   } catch (error) {
+    window.clearInterval(timer);
     scanStatus.textContent = `Scan failed: ${error.message}`;
     scanStatus.className = "status error visible";
     await refresh();
