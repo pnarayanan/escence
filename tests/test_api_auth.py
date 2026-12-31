@@ -66,7 +66,20 @@ def test_oidc_login_claims_new_household_invite_and_logout(
     app = _oauth_app(_claims("new-subject", "oidc@example.com"))
     client = TestClient(app, base_url="https://testserver", follow_redirects=False)
 
-    login = client.get("/auth/login", params={"invite": invite_token})
+    signup = client.get("/auth/login", params={"invite": invite_token})
+    assert signup.status_code == 200
+    assert "Create your Escence account" in signup.text
+    assert 'id="signup-terms-checkbox"' in signup.text
+    assert "I agree to the" in signup.text
+
+    blocked = client.get("/auth/google", params={"invite": invite_token})
+    assert blocked.status_code == 303
+    assert blocked.headers["location"].startswith("/auth/login?invite=")
+
+    login = client.get(
+        "/auth/google",
+        params={"invite": invite_token, "terms": "1"},
+    )
     assert login.status_code == 303
     assert login.headers["location"] == "/auth/callback"
     assert app.state.oauth_client.authorize_kwargs["prompt"] == "select_account"
@@ -75,6 +88,11 @@ def test_oidc_login_claims_new_household_invite_and_logout(
     assert callback.status_code == 303
     assert callback.headers["location"] == "/"
     assert auth.SESSION_COOKIE_NAME in client.cookies
+    accepted = admin_conn.execute(
+        "SELECT terms_accepted_at FROM users WHERE email = %s",
+        ("oidc@example.com",),
+    ).fetchone()
+    assert accepted is not None and accepted["terms_accepted_at"] is not None
 
     me = client.get("/auth/me")
     assert me.status_code == 200

@@ -274,6 +274,7 @@ def complete_sign_in(
     email_verified: bool,
     name: str | None,
     invite_token: str | None = None,
+    terms_accepted: bool = False,
 ) -> AuthResult:
     """Sign in an existing member or claim a valid invite in one transaction."""
     if issuer not in GOOGLE_ISSUERS or not subject:
@@ -371,6 +372,15 @@ def complete_sign_in(
                 "UPDATE invites SET used_at = now() WHERE id = %s AND used_at IS NULL",
                 (invite["id"],),
             )
+            if terms_accepted:
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET terms_accepted_at = COALESCE(terms_accepted_at, now())
+                    WHERE id = %s
+                    """,
+                    (user_id,),
+                )
         else:
             # New users cannot reach this branch; existing members handled above.
             raise AuthError("Invalid sign-in state")

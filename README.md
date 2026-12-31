@@ -187,8 +187,9 @@ apex host (`escence.app`) serves the public landing page while
 
 Auth endpoints:
 
-- `GET /auth/login` — start Google OIDC sign-in, optional `?invite=<token>`
-- `GET /auth/callback` — OIDC callback
+- `GET /auth/login` — start Google OIDC sign-in; with `?invite=<token>` shows the sign-up consent page (terms checkbox) first
+- `GET /auth/google` — start Google OIDC sign-in for an invite after terms acceptance (`invite`, `terms=1`)
+- `GET /auth/callback` — OIDC callback; records terms acceptance for invite sign-ups
 - `GET /auth/needs-invite` — invite-required page
 - `POST /auth/logout` — revoke and clear the session
 - `GET /auth/me` — current user, household, role, timezone, and `scan_mode` (`sync` or `queue`)

@@ -5,6 +5,7 @@ import mimetypes
 import os
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 from uuid import uuid4
 
 from authlib.integrations.starlette_client import OAuth
@@ -321,11 +322,17 @@ def create_app() -> FastAPI:
             raise _api_error(503, "not_ready", "Database is unavailable") from None
         return {"status": "ok"}
 
-    @app.get("/auth/login")
-    async def auth_login(
+    async def _start_oauth(
         request: Request,
-        invite: Annotated[str | None, Query()] = None,
-    ) -> RedirectResponse:
+        *,
+        invite: str | None,
+        terms: bool,
+    ) -> Response:
+        if invite and not terms:
+            return RedirectResponse(
+                f"/auth/login?invite={quote(invite)}",
+                status_code=303,
+            )
         client = request.app.state.oauth_client
         if client is None:
             raise _api_error(503, "auth_not_configured", "Sign-in is not configured")
@@ -333,12 +340,31 @@ def create_app() -> FastAPI:
             request.session["invite_token"] = invite
         else:
             request.session.pop("invite_token", None)
+        request.session["terms_accepted"] = bool(terms)
         redirect_uri = f"{_request_origin(request)}/auth/callback"
         return await client.authorize_redirect(
             request,
             redirect_uri,
             prompt="select_account",
         )
+
+    @app.get("/auth/login", response_model=None)
+    async def auth_login(
+        request: Request,
+        invite: Annotated[str | None, Query()] = None,
+        terms: bool = False,
+    ) -> Response:
+        if invite:
+            return FileResponse(_STATIC_DIR / "signup.html")
+        return await _start_oauth(request, invite=None, terms=terms)
+
+    @app.get("/auth/google", response_model=None)
+    async def auth_google(
+        request: Request,
+        invite: Annotated[str | None, Query()] = None,
+        terms: bool = False,
+    ) -> Response:
+        return await _start_oauth(request, invite=invite, terms=terms)
 
     @app.get("/auth/callback", name="auth_callback")
     async def auth_callback(request: Request) -> RedirectResponse:
@@ -362,6 +388,7 @@ def create_app() -> FastAPI:
             raise _api_error(400, "auth_failed", "Sign-in failed. Please try again.") from None
 
         invite_token = request.session.pop("invite_token", None)
+        terms_accepted = bool(request.session.pop("terms_accepted", False))
         conn = db.connect()
         try:
             result = auth.complete_sign_in(
@@ -372,6 +399,7 @@ def create_app() -> FastAPI:
                 email_verified=bool(claims.get("email_verified")),
                 name=claims.get("name"),
                 invite_token=invite_token,
+                terms_accepted=terms_accepted,
             )
         finally:
             conn.close()

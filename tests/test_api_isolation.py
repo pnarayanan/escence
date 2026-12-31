@@ -22,6 +22,7 @@ EXPECTED_ROUTES = {
     ("GET", "/health"),
     ("GET", "/ready"),
     ("GET", "/auth/login"),
+    ("GET", "/auth/google"),
     ("GET", "/auth/callback"),
     ("POST", "/auth/logout"),
     ("GET", "/auth/me"),

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#16453f">
+    <title>Escence — Create your account</title>
+    <link rel="icon" type="image/svg+xml" href="/static/mark.svg">
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body class="app-page">
+    <main class="center-page">
+      <section class="card signin-card center-card">
+        <div class="brand brand-dark">
+          <img class="brand-mark" src="/static/mark.svg" alt="">
+          <span>escence</span>
+        </div>
+        <p class="eyebrow">Private beta · invite only</p>
+        <h1>Create your Escence account</h1>
+        <p class="lede">
+          Continue with the Google account that received your invite. If you already
+          have an account and a household, just log in instead.
+        </p>
+        <label class="auth-terms-check" id="signup-terms-row">
+          <input type="checkbox" id="signup-terms-checkbox">
+          <span>I agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</span>
+        </label>
+        <p class="small-note auth-terms-error" id="signup-terms-error" hidden>
+          Please agree to the Terms and Privacy Policy to continue.
+        </p>
+        <a class="google-btn auth-dialog-google" id="signup-continue" href="/auth/login">
+          <img class="google-g" src="/static/google-g.svg" alt="">
+          <span>Continue with Google</span>
+        </a>
+        <p class="small-note">
+          Already have an account? <a href="/auth/login">Log in</a>
+        </p>
+      </section>
+    </main>
+    <script>
+      (() => {
+        const params = new URLSearchParams(window.location.search);
+        const invite = params.get("invite") || "";
+        const continueLink = document.getElementById("signup-continue");
+        const checkbox = document.getElementById("signup-terms-checkbox");
+        const error = document.getElementById("signup-terms-error");
+        if (!continueLink || !checkbox || !error) return;
+        if (invite) {
+          continueLink.href = `/auth/google?invite=${encodeURIComponent(invite)}&terms=1`;
+        }
+        continueLink.addEventListener("click", (event) => {
+          if (!invite || !checkbox.checked) {
+            event.preventDefault();
+            error.hidden = false;
+            checkbox.focus();
+          }
+        });
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) {
+            error.hidden = true;
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

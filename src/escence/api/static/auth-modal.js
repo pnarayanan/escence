@@ -24,7 +24,13 @@
       ? `${window.location.protocol}//127.0.0.1:${port}`
       : "https://app.escence.app";
   }
-  continueLink.href = `${authBase}/auth/login`;
+
+  function updateContinueHref() {
+    const accepted =
+      currentIntent === "signup" && termsCheckbox && termsCheckbox.checked;
+    continueLink.href = `${authBase}/auth/login${accepted ? "?terms=1" : ""}`;
+  }
+  updateContinueHref();
 
   const content = {
     login: {
@@ -52,6 +58,7 @@
         termsCheckbox.checked = false;
       }
     }
+    updateContinueHref();
     if (typeof dialog.showModal === "function") {
       dialog.showModal();
     } else {
@@ -84,7 +91,9 @@
       event.preventDefault();
       termsError.hidden = false;
       termsCheckbox.focus();
+      return;
     }
+    updateContinueHref();
   });
 
   if (termsCheckbox && termsError) {
@@ -92,6 +101,7 @@
       if (termsCheckbox.checked) {
         termsError.hidden = true;
       }
+      updateContinueHref();
     });
   }
 
