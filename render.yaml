@@ -25,7 +25,7 @@ services:
         value: https://app.escence.app
       # Keep false until the R2 bucket, CORS rules, and R2 secrets are configured.
       - key: ESCENCE_SCANNING_ENABLED
-        value: "false"
+        value: "true"
       - key: ESCENCE_STORAGE_BACKEND
         value: r2
       - key: ESCENCE_SESSION_SECRET
