@@ -26,6 +26,11 @@
                   <code id="household-id" class="household-id"></code>
                   <button type="button" id="copy-household-id" class="ghost small">Copy</button>
                 </div>
+                <div class="household-id-block timezone-block">
+                  <label class="household-id-label" for="timezone-input">Household timezone</label>
+                  <input id="timezone-input" type="text" autocomplete="off" placeholder="America/Los_Angeles">
+                  <button type="button" id="save-timezone-button" class="ghost small">Save</button>
+                </div>
                 <button type="button" id="delete-account-button" class="danger small">Delete account</button>
                 <button type="button" id="delete-household-button" class="danger small" hidden>Delete household</button>
                 <button type="button" id="sign-out-button" class="ghost small">Sign out</button>
@@ -117,6 +122,12 @@
             <summary>Add another location</summary>
             <div class="location-add-row">
               <input id="new-location-input" type="text" maxlength="60" placeholder="e.g. Garage freezer" aria-label="New location name">
+              <select id="new-location-kind" aria-label="Location type">
+                <option value="fridge">Fridge</option>
+                <option value="freezer">Freezer</option>
+                <option value="pantry" selected>Pantry</option>
+                <option value="counter">Counter</option>
+              </select>
               <button type="button" id="add-location-button" class="btn secondary small">Add</button>
             </div>
             <div id="location-status" class="status" role="status" aria-live="polite"></div>

@@ -40,6 +40,7 @@ EXPECTED_ROUTES = {
     ("POST", "/inventory/{item_id}/confirm"),
     ("GET", "/usage"),
     ("POST", "/households/{household_id}/invites"),
+    ("PATCH", "/households/{household_id}/timezone"),
     ("DELETE", "/households/{household_id}"),
 }
 
@@ -122,6 +123,7 @@ def test_unauthenticated_protected_routes_rejected() -> None:
         ("POST", "/inventory/nope/resolve"),
         ("POST", "/inventory/nope/confirm"),
         ("POST", "/households/nope/invites"),
+        ("PATCH", "/households/nope/timezone"),
         ("DELETE", "/households/nope"),
     ):
         kwargs = (
@@ -135,6 +137,8 @@ def test_unauthenticated_protected_routes_rejected() -> None:
             kwargs["json"] = {"email": "x@example.com"}
         if method == "POST" and path == "/locations":
             kwargs["json"] = {"name": "Garage"}
+        if method == "PATCH" and path.endswith("/timezone"):
+            kwargs["json"] = {"timezone": "UTC"}
         response = client.request(method, path, **kwargs)
         assert response.status_code == 401
         assert response.json()["detail"]["code"] == "not_authenticated"

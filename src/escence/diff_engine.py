@@ -7,10 +7,13 @@ from uuid import uuid4
 
 from escence.presets import estimate_expiry
 from escence.schemas import (
+    ExpirySource,
     InventoryItem,
+    ItemAmountLeft,
     ItemStatus,
     ObservedItem,
     ScanResult,
+    StorageKind,
     StorageLocation,
     today_utc,
     utc_now,
@@ -71,6 +74,7 @@ def process_scan(
     scan_id: str,
     *,
     location: StorageLocation,
+    location_kind: StorageKind | None = None,
     today: date | None = None,
 ) -> DiffResult:
     """Apply deterministic inventory rules for one scan covering a storage location.
@@ -89,6 +93,11 @@ def process_scan(
        returns a warning.
     """
     current_date = today or today_utc()
+    if location_kind is None:
+        try:
+            location_kind = StorageKind(location.value)
+        except ValueError:
+            location_kind = StorageKind.PANTRY
     warnings: list[str] = []
     resolved_labels = {item.label for item in current_items if _is_resolved(item)}
     active_labels = {item.label for item in current_items if not _is_resolved(item)}
@@ -157,13 +166,25 @@ def process_scan(
                 name=item.name,
                 bought_at=item.bought_at,
                 observed_expires_at=obs.observed_expires_at,
+                location_kind=location_kind,
             )
-            if expires_at:
+            if obs.observed_expires_at is not None:
                 item.expires_at = expires_at
+                item.expiry_source = ExpirySource.LABEL
+            elif item.expiry_source is ExpirySource.LABEL and item.expires_at is not None:
+                pass
+            elif expires_at:
+                item.expires_at = expires_at
+                item.expiry_source = ExpirySource.ESTIMATE
             if storage_tip:
                 item.storage_tip = storage_tip
             if obs.quantity_note:
                 item.quantity_note = obs.quantity_note
+            if obs.brand is not None:
+                item.brand = obs.brand
+            if obs.amount_left is not ItemAmountLeft.UNKNOWN:
+                item.amount_left = obs.amount_left
+            item.identified = obs.identified
             item.updated_at = utc_now()
         elif item.storage_location == location:
             item.missed_scans += 1
@@ -192,19 +213,29 @@ def process_scan(
             name=obs.name,
             bought_at=current_date,
             observed_expires_at=obs.observed_expires_at,
+            location_kind=location_kind,
         )
+        expiry_source = None
+        if obs.observed_expires_at is not None:
+            expiry_source = ExpirySource.LABEL
+        elif expires_at is not None:
+            expiry_source = ExpirySource.ESTIMATE
         new_item = InventoryItem(
             id=str(uuid4()),
             label=new_label,
             name=obs.name,
+            brand=obs.brand,
             category=obs.category,
             storage_location=location,
             position_note=obs.location,
             quantity_note=obs.quantity_note,
+            identified=obs.identified,
+            amount_left=obs.amount_left,
             status=ItemStatus.PRESENT,
             last_seen_scan_id=scan_id,
             bought_at=current_date,
             expires_at=expires_at,
+            expiry_source=expiry_source,
             storage_tip=storage_tip,
         )
         updated_items.append(new_item)

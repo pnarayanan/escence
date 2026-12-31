@@ -8,7 +8,7 @@ import psycopg
 from escence import db
 from escence.config import load_dotenv
 from escence.context import LOCAL_HOUSEHOLD_ID, LOCAL_USER_ID, RequestContext
-from escence.schemas import StorageLocation
+from escence.schemas import StorageKind, StorageLocation
 
 
 def seed_local(conn: psycopg.Connection | None = None) -> RequestContext:
@@ -46,11 +46,15 @@ def seed_local(conn: psycopg.Connection | None = None) -> RequestContext:
             for location in StorageLocation:
                 active_conn.execute(
                     """
-                    INSERT INTO locations (household_id, name)
-                    VALUES (%s, %s)
+                    INSERT INTO locations (household_id, name, kind)
+                    VALUES (%s, %s, %s)
                     ON CONFLICT (household_id, name) DO NOTHING
                     """,
-                    (UUID(LOCAL_HOUSEHOLD_ID), location.value),
+                    (
+                        UUID(LOCAL_HOUSEHOLD_ID),
+                        location.value,
+                        StorageKind(location.value).value,
+                    ),
                 )
     finally:
         if owns_connection:

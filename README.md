@@ -20,7 +20,8 @@ Early prototype. The tested path currently includes:
 - Pydantic contracts, Postgres storage with household-scoped row-level security
 - Google OIDC sign-in, hashed server-side sessions, invite-only onboarding, and owner join invites
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
-- Deterministic state transitions with shelf-life presets and label-date override
+- Deterministic state transitions with whole-word shelf-life matching, per-storage estimates (fridge/freezer/pantry/counter), and label-date preservation
+- Household timezone-aware expiry/digest/quota dates; plain grocery item naming fields and cleaner inventory display
 - Shared service layer for scan execution, household locations, inventory, resolution, and daily digest
 - Local FastAPI endpoints for scans, locations, inventory, resolution, digest, and usage
 - Server-side provider/tier allowlist, upload size limits, safe API errors, and CSRF origin checks
@@ -176,10 +177,11 @@ uv run python -m escence.api
 ```
 
 The web UI supports phone video capture/upload, a household-aware storage-location
-picker with inline add-location support, inventory grouped into per-location
-sections, a collapsed scan-history panel with per-scan details and uploaded-video
-preview, a daily `UNSEEN` / expiring-soon check, and per-item `Still here`,
-`Consumed`, and `Wasted` actions. Signed-out visitors see a sign-in prompt; the
+picker with inline add-location support and location types, inventory grouped into
+per-location sections with friendly expiry wording and collapsed unidentified items,
+household timezone settings, a collapsed scan-history panel with per-scan details
+and uploaded-video preview, a daily `UNSEEN` / expiring-soon check, and per-item
+`Still here`, `Consumed`, and `Wasted` actions. Signed-out visitors see a sign-in prompt; the
 apex host (`escence.app`) serves the public landing page while
 `app.escence.app` serves the application.
 
@@ -199,8 +201,9 @@ Authenticated data endpoints:
 - `GET /scans` — recent safe scan summaries newest-first, optional `?limit=20`
 - `GET /scans/{scan_id}/video` — stream the uploaded video (or redirect to a short-lived signed URL in R2 mode)
 - `GET /inventory` — list inventory, optional `?status=UNSEEN`
-- `GET /locations` — list the household's configured storage locations
-- `POST /locations` — add a household location (`{"name": "Garage freezer"}`; normalized to snake_case)
+- `GET /locations` — list the household's configured storage locations and kinds
+- `POST /locations` — add a household location (`{"name": "Garage freezer", "kind": "freezer"}`; name normalized to snake_case)
+- `PATCH /households/{household_id}/timezone` — owner sets the household IANA timezone (`auto: true` lets first sign-in detection replace UTC)
 - `GET /digest` — daily `UNSEEN` / soon-to-expire summary, optional `?horizon_days=3`
 - `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date
 - `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses

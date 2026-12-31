@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 def normalize_location_name(value: str) -> str:
@@ -40,6 +40,25 @@ class ScanTier(StrEnum):
     ROUTINE = "routine"
     THOROUGH = "thorough"
     REANALYZE = "reanalyze"
+
+
+class StorageKind(StrEnum):
+    FRIDGE = "fridge"
+    FREEZER = "freezer"
+    PANTRY = "pantry"
+    COUNTER = "counter"
+
+
+class ExpirySource(StrEnum):
+    LABEL = "label"
+    ESTIMATE = "estimate"
+
+
+class ItemAmountLeft(StrEnum):
+    FULL = "full"
+    SOME = "some"
+    LOW = "low"
+    UNKNOWN = "unknown"
 
 
 class StorageLocation(StrEnum):
@@ -103,6 +122,10 @@ class InventoryItem(_EscenceModel):
         default=None, description="Recommended storage, e.g. fridge, outside_dry, outside_wet"
     )
     quantity_note: str | None = None
+    brand: str | None = None
+    identified: bool = True
+    amount_left: ItemAmountLeft = ItemAmountLeft.UNKNOWN
+    expiry_source: ExpirySource | None = None
     status: ItemStatus = ItemStatus.PRESENT
     missed_scans: int = Field(default=0, ge=0)
     last_seen_scan_id: str | None = None
@@ -136,6 +159,12 @@ class InventoryItem(_EscenceModel):
             data["position_note"] = self.position_note
         if self.quantity_note:
             data["quantity_note"] = self.quantity_note
+        if self.brand:
+            data["brand"] = self.brand
+        if not self.identified:
+            data["identified"] = False
+        if self.amount_left is not ItemAmountLeft.UNKNOWN:
+            data["amount_left"] = self.amount_left.value
         if self.expires_at:
             data["expires_at"] = self.expires_at.isoformat()
         return data
@@ -148,9 +177,12 @@ class ObservedItem(_EscenceModel):
         default=None, description="Existing inventory ID if matched, otherwise None for a new item"
     )
     name: str = Field(..., min_length=1)
+    brand: str | None = None
     category: str | None = None
     location: str | None = None
     quantity_note: str | None = None
+    identified: bool = True
+    amount_left: ItemAmountLeft = ItemAmountLeft.UNKNOWN
     seen: bool = True
     empty_spot: bool = False
     narrated_finished: bool = False
@@ -159,6 +191,40 @@ class ObservedItem(_EscenceModel):
     )
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     notes: str | None = None
+
+    @field_validator("brand", mode="before")
+    @classmethod
+    def _coerce_brand(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned[:80] or None
+        return None
+
+    @field_validator("identified", mode="before")
+    @classmethod
+    def _coerce_identified(cls, value: object) -> bool:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in {"false", "no", "0", "unknown", "unclear"}:
+                return False
+            if normalized in {"true", "yes", "1", "clear"}:
+                return True
+        return True
+
+    @field_validator("amount_left", mode="before")
+    @classmethod
+    def _coerce_amount_left(cls, value: object) -> ItemAmountLeft:
+        if isinstance(value, ItemAmountLeft):
+            return value
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in {member.value for member in ItemAmountLeft}:
+                return ItemAmountLeft(normalized)
+        return ItemAmountLeft.UNKNOWN
 
 
 class ScanRequest(_EscenceModel):

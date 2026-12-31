@@ -26,7 +26,7 @@ from escence import auth, db  # noqa: E402
 from escence.api.app import create_app  # noqa: E402
 from escence.context import LOCAL_USER_ID  # noqa: E402
 from escence.migrate import run_migrations  # noqa: E402
-from escence.schemas import StorageLocation  # noqa: E402
+from escence.schemas import StorageKind, StorageLocation  # noqa: E402
 from escence.seed import seed_local  # noqa: E402
 from escence.storage import ObjectInfo, ObjectNotFoundError, UploadTarget  # noqa: E402
 
@@ -189,11 +189,15 @@ def make_household(admin_conn):
             for location in StorageLocation:
                 row = admin_conn.execute(
                     """
-                    INSERT INTO locations (household_id, name)
-                    VALUES (%s, %s)
+                    INSERT INTO locations (household_id, name, kind)
+                    VALUES (%s, %s, %s)
                     RETURNING id
                     """,
-                    (household_id, location.value),
+                    (
+                        household_id,
+                        location.value,
+                        StorageKind(location.value).value,
+                    ),
                 ).fetchone()
                 location_ids[location.value] = str(row["id"])
         return {

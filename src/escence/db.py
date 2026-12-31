@@ -12,9 +12,12 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from escence.schemas import (
+    ExpirySource,
     InventoryItem,
+    ItemAmountLeft,
     ItemStatus,
     ScanRecord,
+    StorageKind,
     StorageLocation,
     UsageLog,
 )
@@ -107,19 +110,82 @@ def list_locations(conn: psycopg.Connection, household_id: str) -> list[str]:
     return [row["name"] for row in rows]
 
 
+def list_locations_with_kinds(
+    conn: psycopg.Connection,
+    household_id: str,
+) -> list[tuple[str, StorageKind]]:
+    """List configured locations with their storage kind in creation order."""
+    rows = conn.execute(
+        """
+        SELECT name, kind
+        FROM locations
+        WHERE household_id = %s
+        ORDER BY created_at ASC, name ASC
+        """,
+        (UUID(str(household_id)),),
+    ).fetchall()
+    return [(row["name"], StorageKind(row["kind"])) for row in rows]
+
+
+def get_location_kind(
+    conn: psycopg.Connection,
+    household_id: str,
+    name: str,
+) -> StorageKind:
+    """Return the storage kind for a household location, defaulting to pantry."""
+    row = conn.execute(
+        """
+        SELECT kind
+        FROM locations
+        WHERE household_id = %s AND name = %s
+        """,
+        (UUID(str(household_id)), name),
+    ).fetchone()
+    if row is None:
+        return StorageKind.PANTRY
+    return StorageKind(row["kind"])
+
+
 def insert_location(
     conn: psycopg.Connection,
     household_id: str,
     name: str,
+    kind: StorageKind = StorageKind.PANTRY,
 ) -> bool:
     """Insert a household location; return False if it already exists."""
     cursor = conn.execute(
         """
-        INSERT INTO locations (household_id, name)
-        VALUES (%s, %s)
+        INSERT INTO locations (household_id, name, kind)
+        VALUES (%s, %s, %s)
         ON CONFLICT (household_id, name) DO NOTHING
         """,
-        (UUID(str(household_id)), name),
+        (UUID(str(household_id)), name, kind.value),
+    )
+    return cursor.rowcount == 1
+
+
+def get_household_timezone(conn: psycopg.Connection, household_id: str) -> str:
+    """Return the household's configured IANA timezone."""
+    row = conn.execute(
+        "SELECT timezone FROM households WHERE id = %s",
+        (UUID(str(household_id)),),
+    ).fetchone()
+    return str(row["timezone"]) if row else "UTC"
+
+
+def update_household_timezone(
+    conn: psycopg.Connection,
+    household_id: str,
+    timezone: str,
+) -> bool:
+    """Update the household's IANA timezone."""
+    cursor = conn.execute(
+        """
+        UPDATE households
+        SET timezone = %s
+        WHERE id = %s
+        """,
+        (timezone, UUID(str(household_id))),
     )
     return cursor.rowcount == 1
 
@@ -424,6 +490,12 @@ def _row_to_item(row: dict) -> InventoryItem:
         position_note=row["position_note"],
         storage_tip=row["storage_tip"],
         quantity_note=row["quantity_note"],
+        brand=row.get("brand"),
+        identified=bool(row.get("identified", True)),
+        amount_left=ItemAmountLeft(row.get("amount_left") or "unknown"),
+        expiry_source=(
+            ExpirySource(row["expiry_source"]) if row.get("expiry_source") else None
+        ),
         status=ItemStatus(row["status"]),
         missed_scans=row["missed_scans"],
         last_seen_scan_id=(
@@ -661,20 +733,27 @@ def upsert_item(
     conn.execute(
         """
         INSERT INTO items (
-            id, household_id, location_id, label, name, category,
-            position_note, storage_tip, quantity_note, status, missed_scans,
+            id, household_id, location_id, label, name, brand, category,
+            position_note, storage_tip, quantity_note, identified, amount_left,
+            expiry_source, status, missed_scans,
             last_seen_scan_id, bought_at, expires_at, resolved_at,
             last_user_action_at, created_at, updated_at
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (
+            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+        )
         ON CONFLICT (id) DO UPDATE SET
             location_id = excluded.location_id,
             label = excluded.label,
             name = excluded.name,
+            brand = excluded.brand,
             category = excluded.category,
             position_note = excluded.position_note,
             storage_tip = excluded.storage_tip,
             quantity_note = excluded.quantity_note,
+            identified = excluded.identified,
+            amount_left = excluded.amount_left,
+            expiry_source = excluded.expiry_source,
             status = excluded.status,
             missed_scans = excluded.missed_scans,
             last_seen_scan_id = excluded.last_seen_scan_id,
@@ -690,10 +769,14 @@ def upsert_item(
             location_id,
             item.label,
             item.name,
+            item.brand,
             item.category,
             item.position_note,
             item.storage_tip,
             item.quantity_note,
+            item.identified,
+            item.amount_left.value,
+            item.expiry_source.value if item.expiry_source else None,
             item.status.value,
             item.missed_scans,
             UUID(item.last_seen_scan_id) if item.last_seen_scan_id else None,

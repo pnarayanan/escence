@@ -4,9 +4,10 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 
@@ -25,6 +26,7 @@ from escence.schemas import (
     ScanResult,
     ScanStatus,
     ScanTier,
+    StorageKind,
     StorageLocation,
     UsageLog,
     normalize_location_name,
@@ -120,6 +122,83 @@ def list_locations(
         conn.close()
 
 
+def list_locations_with_kinds(
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> list[tuple[str, StorageKind]]:
+    """Return the household's locations paired with their storage kinds."""
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            return db.list_locations_with_kinds(conn, household_id)
+    finally:
+        conn.close()
+
+
+def normalize_timezone(name: str) -> str:
+    """Validate an IANA timezone name."""
+    candidate = (name or "").strip()
+    if not candidate:
+        raise ValueError("Timezone is required")
+    try:
+        ZoneInfo(candidate)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(f"Unknown timezone '{candidate}'") from exc
+    return candidate
+
+
+def today_in_timezone(timezone: str) -> date:
+    """Return the current date in the household's timezone."""
+    return datetime.now(UTC).astimezone(ZoneInfo(timezone)).date()
+
+
+def local_day_start_utc(now: datetime, timezone: str) -> datetime:
+    """Return the UTC instant when the current local day began."""
+    local_now = now.astimezone(ZoneInfo(timezone))
+    local_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return local_start.astimezone(UTC)
+
+
+def get_household_timezone(
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> str:
+    """Read the household's configured timezone."""
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            return db.get_household_timezone(conn, household_id)
+    finally:
+        conn.close()
+
+
+def update_household_timezone(
+    timezone: str,
+    *,
+    household_id: str,
+    auto: bool = False,
+    config_path: str | Path | None = None,
+) -> str:
+    """Set household timezone; auto-detection only replaces the UTC default."""
+    normalized = normalize_timezone(timezone)
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            current = db.get_household_timezone(conn, household_id)
+            if auto and current != "UTC":
+                return current
+            if current != normalized:
+                db.update_household_timezone(conn, household_id, normalized)
+            return normalized
+    finally:
+        conn.close()
+
+
 def location_exists(
     name: str,
     *,
@@ -140,6 +219,7 @@ def create_location(
     name: str,
     *,
     household_id: str,
+    kind: StorageKind = StorageKind.PANTRY,
     config_path: str | Path | None = None,
 ) -> str:
     """Create a household-defined storage location and return its normalized name."""
@@ -152,7 +232,7 @@ def create_location(
     conn = db.connect()
     try:
         with db.household_transaction(conn, household_id):
-            created = db.insert_location(conn, household_id, normalized)
+            created = db.insert_location(conn, household_id, normalized, kind)
     finally:
         conn.close()
     if not created:
@@ -223,7 +303,8 @@ def create_queued_scan(
             with db.household_transaction(conn, household_id):
                 db.expire_stale_scans(conn, household_id, upload_url_ttl_seconds)
                 _check_global_scan_budget(conn, cfg)
-                start_of_day = created_at.replace(hour=0, minute=0, second=0, microsecond=0)
+                household_timezone = db.get_household_timezone(conn, household_id)
+                start_of_day = local_day_start_utc(created_at, household_timezone)
                 if db.count_scans_since(conn, household_id, start_of_day) >= daily_scan_limit:
                     raise ScanQuotaExceededError("Daily scan limit reached")
                 if db.has_active_scan(conn, household_id):
@@ -561,6 +642,8 @@ def run_scan(
 
         with db.household_transaction(conn, household_id, user_id):
             current_items = db.list_items(conn, household_id)
+            location_kind = db.get_location_kind(conn, household_id, location.value)
+            household_timezone = db.get_household_timezone(conn, household_id)
 
         active_items = [item for item in current_items if _is_active(item)]
         request = ScanRequest(
@@ -613,6 +696,8 @@ def run_scan(
                 scan_result,
                 scan_id,
                 location=location,
+                location_kind=location_kind,
+                today=today_in_timezone(household_timezone),
             )
 
             for item in diff.items:
@@ -822,17 +907,22 @@ def build_digest(
     if horizon_days < 0:
         raise ValueError("horizon_days must be non-negative")
 
-    current_date = today or today_utc()
     _load_config(config_path)
     conn = db.connect()
     try:
         with db.household_transaction(conn, household_id):
             items = db.list_items(conn, household_id)
+            household_timezone = db.get_household_timezone(conn, household_id)
     finally:
         conn.close()
+    current_date = today or today_in_timezone(household_timezone)
 
     unseen = sorted(
-        (item for item in items if item.status is ItemStatus.UNSEEN),
+        (
+            item
+            for item in items
+            if item.status is ItemStatus.UNSEEN and item.identified
+        ),
         key=lambda item: item.label,
     )
     cutoff = current_date + timedelta(days=horizon_days)
@@ -841,6 +931,7 @@ def build_digest(
             item
             for item in items
             if item.status not in (ItemStatus.CONSUMED, ItemStatus.WASTED)
+            and item.identified
             and item.expires_at is not None
             and item.expires_at <= cutoff
         ),

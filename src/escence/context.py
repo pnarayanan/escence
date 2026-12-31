@@ -14,6 +14,7 @@ class RequestContext:
     household_id: str
     user_id: str
     role: str | None = None
+    timezone: str = "UTC"
 
 
 def local_context() -> RequestContext:

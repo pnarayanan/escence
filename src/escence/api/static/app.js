@@ -21,8 +21,11 @@ const videoInput = document.getElementById("video-input");
 const fileName = document.getElementById("file-name");
 const locationSelect = document.getElementById("location-select");
 const newLocationInput = document.getElementById("new-location-input");
+const newLocationKindSelect = document.getElementById("new-location-kind");
 const addLocationButton = document.getElementById("add-location-button");
 const locationStatus = document.getElementById("location-status");
+const timezoneInput = document.getElementById("timezone-input");
+const saveTimezoneButton = document.getElementById("save-timezone-button");
 const providerSelect = document.getElementById("provider-select");
 const tierSelect = document.getElementById("tier-select");
 const noteInput = document.getElementById("note-input");
@@ -42,6 +45,8 @@ let locations = [];
 let scanMode = "sync";
 let currentHouseholdId = "";
 let currentRole = "member";
+let currentTimezone = "UTC";
+let timezoneAutoAttempted = false;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -115,13 +120,18 @@ async function refreshAuth() {
     scanMode = me.scan_mode || "sync";
     currentHouseholdId = me.household_id || "";
     currentRole = me.role || "member";
+    currentTimezone = me.timezone || "UTC";
     authIdentity.textContent = currentRole;
     householdIdEl.textContent = currentHouseholdId;
+    timezoneInput.value = currentTimezone;
+    timezoneInput.disabled = currentRole !== "owner";
+    saveTimezoneButton.hidden = currentRole !== "owner";
     inviteSection.hidden = currentRole !== "owner";
     deleteHouseholdButton.hidden = currentRole !== "owner";
     authUser.hidden = false;
     signedOut.hidden = true;
     appContent.hidden = false;
+    detectBrowserTimezone();
     return true;
   } catch (error) {
     if (error.status !== 401) {
@@ -154,32 +164,69 @@ function actionButtons(item) {
   return `<div class="actions">${buttons.join("")}</div>`;
 }
 
-function renderItem(item, { showLocation = true } = {}) {
+function formatItemExpiry(item) {
+  if (!item.expires_at) {
+    return "no date yet";
+  }
+  const parts = String(item.expires_at).split("-").map(Number);
+  if (parts.length !== 3 || parts.some((part) => Number.isNaN(part))) {
+    return "no date yet";
+  }
+  const expiry = new Date(parts[0], parts[1] - 1, parts[2]);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((expiry - today) / 86400000);
+  const formatted = expiry.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+  if (item.expiry_source === "label") {
+    return `label says ${formatted}`;
+  }
+  if (days < 0) {
+    return `past date (${formatted})`;
+  }
+  if (days === 0) {
+    return "use today";
+  }
+  if (days === 1) {
+    return "use soon";
+  }
+  if (days < 7) {
+    return `about ${days} days left`;
+  }
+  const weeks = Math.round(days / 7);
+  return `about ${weeks} week${weeks === 1 ? "" : "s"} left`;
+}
+
+function renderItem(item, { showLocation = true, unidentified = false } = {}) {
   const resolved = isResolved(item);
-  const meta = [`expires ${escapeHtml(formatValue(item.expires_at))}`];
-  if (showLocation) {
-    meta.push(`location ${escapeHtml(formatLocation(item.storage_location))}`);
-  }
-  meta.push(
-    `storage ${escapeHtml(formatValue(item.storage_tip))}`,
-    `missed ${escapeHtml(item.missed_scans ?? 0)}`
-  );
-  if (item.position_note) {
-    meta.push(`position ${escapeHtml(item.position_note)}`);
-  }
+  const meta = [];
   if (item.quantity_note) {
-    meta.push(`qty ${escapeHtml(item.quantity_note)}`);
+    meta.push(escapeHtml(item.quantity_note));
   }
+  if (item.brand && !unidentified) {
+    meta.push(escapeHtml(item.brand));
+  }
+  if (showLocation && item.storage_location) {
+    meta.push(escapeHtml(formatLocation(item.storage_location)));
+  }
+  const displayName = unidentified ? "Unidentified item" : item.name;
+  const statusBadge =
+    item.status !== "PRESENT"
+      ? `<span class="badge badge-${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>`
+      : "";
   return `
     <article class="item ${resolved ? "resolved" : ""}">
       <div class="item-main">
         <div class="item-title">
-          <span>${escapeHtml(item.name)}</span>
-          <span class="badge badge-${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>
+          <span>${escapeHtml(displayName)}</span>
+          <span class="item-expiry">· ${escapeHtml(formatItemExpiry(item))}</span>
+          ${statusBadge}
         </div>
-        <div class="meta">${escapeHtml(item.label)} · ${meta.join(" · ")}</div>
+        ${meta.length ? `<div class="meta">${meta.join(" · ")}</div>` : ""}
       </div>
-      ${actionButtons(item)}
+      ${unidentified ? "" : actionButtons(item)}
     </article>
   `;
 }
@@ -193,9 +240,11 @@ function renderList(container, items, emptyText, options = {}) {
 }
 
 function renderInventory(items, configuredLocations) {
-  const active = items.filter((item) => !isResolved(item));
+  const allActive = items.filter((item) => !isResolved(item));
+  const active = allActive.filter((item) => item.identified !== false);
+  const unidentified = allActive.filter((item) => item.identified === false);
   const resolved = items.filter(isResolved);
-  inventoryCount.textContent = `${active.length} active item${active.length === 1 ? "" : "s"}`;
+  inventoryCount.textContent = `${allActive.length} active item${allActive.length === 1 ? "" : "s"}`;
 
   if (!items.length) {
     inventoryList.innerHTML = `<p class="muted">No inventory yet. Run a scan to get started.</p>`;
@@ -243,6 +292,19 @@ function renderInventory(items, configuredLocations) {
           ${unassigned.map((item) => renderItem(item, { showLocation: false })).join("")}
         </div>
       </section>
+    `);
+  }
+
+  if (unidentified.length) {
+    sections.push(`
+      <details class="resolved-panel unidentified-panel">
+        <summary>${unidentified.length} thing${unidentified.length === 1 ? "" : "s"} we couldn’t identify</summary>
+        <div class="item-list">
+          ${unidentified
+            .map((item) => renderItem(item, { showLocation: true, unidentified: true }))
+            .join("")}
+        </div>
+      </details>
     `);
   }
 
@@ -458,7 +520,7 @@ async function addLocation() {
     const created = await api("/locations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, kind: newLocationKindSelect.value }),
     });
     newLocationInput.value = "";
     await refresh();
@@ -475,6 +537,69 @@ async function addLocation() {
     addLocationButton.disabled = false;
   }
 }
+
+async function detectBrowserTimezone() {
+  if (timezoneAutoAttempted || currentTimezone !== "UTC" || !currentHouseholdId) {
+    return;
+  }
+  timezoneAutoAttempted = true;
+  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!browserTimezone || browserTimezone === "UTC") {
+    return;
+  }
+  try {
+    const updated = await api(
+      `/households/${encodeURIComponent(currentHouseholdId)}/timezone`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timezone: browserTimezone, auto: true }),
+      }
+    );
+    currentTimezone = updated.timezone;
+    timezoneInput.value = currentTimezone;
+  } catch {
+    // Leave the UTC default if detection fails.
+  }
+}
+
+async function saveTimezone() {
+  const timezone = timezoneInput.value.trim();
+  if (!timezone || !currentHouseholdId) {
+    return;
+  }
+  saveTimezoneButton.disabled = true;
+  saveTimezoneButton.textContent = "Saving…";
+  try {
+    const updated = await api(
+      `/households/${encodeURIComponent(currentHouseholdId)}/timezone`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timezone }),
+      }
+    );
+    currentTimezone = updated.timezone;
+    timezoneInput.value = currentTimezone;
+    saveTimezoneButton.textContent = "Saved";
+    window.setTimeout(() => {
+      saveTimezoneButton.textContent = "Save";
+    }, 1500);
+  } catch (error) {
+    window.alert(`Could not save timezone: ${error.message}`);
+    saveTimezoneButton.textContent = "Save";
+  } finally {
+    saveTimezoneButton.disabled = false;
+  }
+}
+
+saveTimezoneButton.addEventListener("click", saveTimezone);
+timezoneInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    saveTimezone();
+  }
+});
 
 locationSelect.addEventListener("change", () => {
   saveLastLocation(locationSelect.value);

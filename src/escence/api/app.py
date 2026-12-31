@@ -28,6 +28,8 @@ from escence import __version__, auth, db, service, storage
 from escence.adapters.registry import resolve_tier_config
 from escence.api.models import (
     CurrentContextResponse,
+    HouseholdTimezoneRequest,
+    HouseholdTimezoneResponse,
     InviteRequest,
     InviteResponse,
     LocationCreateRequest,
@@ -421,6 +423,7 @@ def create_app() -> FastAPI:
             user_id=context.user_id,
             household_id=context.household_id,
             role=context.role,
+            timezone=context.timezone,
             scan_mode="queue" if cfg.storage.backend == "r2" else "sync",
         )
 
@@ -742,8 +745,10 @@ def create_app() -> FastAPI:
         context: Annotated[RequestContext, Depends(get_current_context)],
     ) -> list[LocationResponse]:
         return [
-            LocationResponse(name=name)
-            for name in service.list_locations(household_id=context.household_id)
+            LocationResponse(name=name, kind=kind)
+            for name, kind in service.list_locations_with_kinds(
+                household_id=context.household_id
+            )
         ]
 
     @app.post("/locations", response_model=LocationResponse, status_code=201)
@@ -755,6 +760,7 @@ def create_app() -> FastAPI:
             name = service.create_location(
                 body.name,
                 household_id=context.household_id,
+                kind=body.kind,
             )
         except service.LocationAlreadyExistsError:
             raise _api_error(
@@ -764,7 +770,7 @@ def create_app() -> FastAPI:
             ) from None
         except ValueError as exc:
             raise _api_error(422, "invalid_location_name", str(exc)) from None
-        return LocationResponse(name=name)
+        return LocationResponse(name=name, kind=body.kind)
 
     @app.get("/digest", response_model=Digest)
     def get_digest(
@@ -820,6 +826,29 @@ def create_app() -> FastAPI:
             scan_id=scan_id,
             household_id=context.household_id,
         )
+
+    @app.patch(
+        "/households/{household_id}/timezone",
+        response_model=HouseholdTimezoneResponse,
+    )
+    def update_household_timezone(
+        household_id: str,
+        body: HouseholdTimezoneRequest,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> HouseholdTimezoneResponse:
+        if household_id != context.household_id:
+            raise _api_error(404, "household_not_found", "Household not found")
+        if not body.auto and context.role != "owner":
+            raise _api_error(403, "forbidden", "Only household owners can change timezone")
+        try:
+            timezone = service.update_household_timezone(
+                body.timezone,
+                household_id=context.household_id,
+                auto=body.auto,
+            )
+        except ValueError as exc:
+            raise _api_error(422, "invalid_timezone", str(exc)) from None
+        return HouseholdTimezoneResponse(timezone=timezone)
 
     @app.delete("/households/{household_id}", status_code=204)
     def delete_household(

@@ -172,10 +172,19 @@ def test_locations_endpoint_lists_and_creates_custom_locations(auth_client) -> N
         "fridge",
         "pantry",
     ]
+    assert {row["name"]: row["kind"] for row in listed.json()} == {
+        "counter": "counter",
+        "freezer": "freezer",
+        "fridge": "fridge",
+        "pantry": "pantry",
+    }
 
-    created = auth_client.post("/locations", json={"name": "Garage Freezer"})
+    created = auth_client.post(
+        "/locations",
+        json={"name": "Garage Freezer", "kind": "freezer"},
+    )
     assert created.status_code == 201
-    assert created.json() == {"name": "garage_freezer"}
+    assert created.json() == {"name": "garage_freezer", "kind": "freezer"}
 
     listed_again = auth_client.get("/locations")
     assert "garage_freezer" in {row["name"] for row in listed_again.json()}
@@ -246,6 +255,8 @@ def test_web_ui_is_served() -> None:
     assert "What’s in your kitchen" in index.text
     assert 'id="location-select"' in index.text
     assert 'id="new-location-input"' in index.text
+    assert 'id="new-location-kind"' in index.text
+    assert 'id="timezone-input"' in index.text
     assert 'id="household-id"' in index.text
     assert 'id="invite-form"' in index.text
     assert "/static/google-g.svg" in index.text

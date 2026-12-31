@@ -10,6 +10,7 @@ from escence.schemas import (
     ObservedItem,
     ScanStatus,
     ScanTier,
+    StorageKind,
     StorageLocation,
 )
 
@@ -95,6 +96,7 @@ class CurrentContextResponse(BaseModel):
     user_id: str
     household_id: str
     role: str | None = None
+    timezone: str = "UTC"
     scan_mode: str = "sync"
 
 
@@ -102,9 +104,24 @@ class LocationCreateRequest(BaseModel):
     """Household-defined storage location request."""
 
     name: str = Field(..., min_length=1, max_length=60)
+    kind: StorageKind = StorageKind.PANTRY
 
 
 class LocationResponse(BaseModel):
     """Configured storage location for the current household."""
 
     name: str
+    kind: StorageKind = StorageKind.PANTRY
+
+
+class HouseholdTimezoneRequest(BaseModel):
+    """Set or auto-detect the household timezone."""
+
+    timezone: str = Field(..., min_length=1, max_length=64)
+    auto: bool = False
+
+
+class HouseholdTimezoneResponse(BaseModel):
+    """Current household timezone."""
+
+    timezone: str

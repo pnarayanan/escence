@@ -11,7 +11,7 @@ from uuid import uuid4
 import psycopg
 
 from escence.context import RequestContext
-from escence.schemas import StorageLocation
+from escence.schemas import StorageKind, StorageLocation
 
 SESSION_COOKIE_NAME = "__Host-esc_session"
 GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
@@ -125,10 +125,11 @@ def get_session_context(
         conn.execute("SELECT set_config('app.household_id', '', true)")
         membership = conn.execute(
             """
-            SELECT household_id, role
-            FROM memberships
-            WHERE user_id = %s
-            ORDER BY created_at ASC, household_id ASC
+            SELECT m.household_id, m.role, h.timezone
+            FROM memberships m
+            JOIN households h ON h.id = m.household_id
+            WHERE m.user_id = %s
+            ORDER BY m.created_at ASC, m.household_id ASC
             LIMIT 1
             """,
             (user_id,),
@@ -139,6 +140,7 @@ def get_session_context(
         household_id=str(membership["household_id"]),
         user_id=user_id,
         role=membership["role"],
+        timezone=str(membership["timezone"] or "UTC"),
     )
 
 
@@ -242,8 +244,8 @@ def _create_household_for_user(
     )
     for location in StorageLocation:
         conn.execute(
-            "INSERT INTO locations (household_id, name) VALUES (%s, %s)",
-            (household_id, location.value),
+            "INSERT INTO locations (household_id, name, kind) VALUES (%s, %s, %s)",
+            (household_id, location.value, StorageKind(location.value).value),
         )
     conn.execute(
         """

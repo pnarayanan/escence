@@ -30,6 +30,7 @@ from escence.schemas import (
     ScanRecord,
     ScanRequest,
     ScanStatus,
+    StorageKind,
     utc_now,
 )
 from escence.storage import ObjectStorage, StorageError, get_storage
@@ -171,7 +172,7 @@ class Worker:
         heartbeat = _LeaseHeartbeat(lease, self._config.worker.lease_seconds)
         heartbeat.start()
         try:
-            scan, active_items = self._prepare_scan(lease)
+            scan, active_items, location_kind, household_timezone = self._prepare_scan(lease)
             artifact = service.load_scan_artifact(scan, self._storage)
             if artifact is None:
                 artifact = self._run_adapter(scan, active_items)
@@ -184,7 +185,13 @@ class Worker:
             else:
                 logger.info("Reusing saved provider output for scan %s", lease.scan_id)
             self._record_usage_once(lease.household_id, artifact)
-            return self._finish_job(lease, scan, artifact)
+            return self._finish_job(
+                lease,
+                scan,
+                artifact,
+                location_kind=location_kind,
+                household_timezone=household_timezone,
+            )
         except LeaseLostError as exc:
             logger.info("Worker lost lease for scan %s: %s", lease.scan_id, exc)
             return ProcessOutcome(
@@ -199,7 +206,10 @@ class Worker:
         finally:
             heartbeat.stop()
 
-    def _prepare_scan(self, lease: db.JobLease) -> tuple[ScanRecord, list[InventoryItem]]:
+    def _prepare_scan(
+        self,
+        lease: db.JobLease,
+    ) -> tuple[ScanRecord, list[InventoryItem], StorageKind, str]:
         conn = db.connect()
         try:
             with db.household_transaction(conn, lease.household_id):
@@ -214,7 +224,13 @@ class Worker:
                     )
                     db.update_scan(conn, lease.household_id, scan)
                 items = _active_items(db.list_items(conn, lease.household_id))
-                return scan, items
+                location_kind = db.get_location_kind(
+                    conn,
+                    lease.household_id,
+                    scan.location.value,
+                )
+                household_timezone = db.get_household_timezone(conn, lease.household_id)
+                return scan, items, location_kind, household_timezone
         finally:
             conn.close()
 
@@ -266,6 +282,9 @@ class Worker:
         lease: db.JobLease,
         scan: ScanRecord,
         artifact: ScanArtifact,
+        *,
+        location_kind: StorageKind,
+        household_timezone: str,
     ) -> ProcessOutcome:
         conn = db.connect()
         try:
@@ -305,6 +324,8 @@ class Worker:
                     scan_result,
                     scan.scan_id,
                     location=current_scan.location,
+                    location_kind=location_kind,
+                    today=service.today_in_timezone(household_timezone),
                 )
                 for item in diff.items:
                     if item.id in protected_ids:
