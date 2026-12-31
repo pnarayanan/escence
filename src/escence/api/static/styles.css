@@ -374,6 +374,34 @@ h3 {
   font-size: 0.94rem;
 }
 
+.auth-terms-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+.auth-terms-check[hidden] {
+  display: none;
+}
+
+.auth-terms-check input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.auth-terms-error {
+  color: var(--danger);
+  font-weight: 600;
+  text-align: left;
+}
+
 .auth-dialog-google {
   width: 100%;
   min-height: 2.8rem;

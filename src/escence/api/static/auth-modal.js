@@ -7,9 +7,13 @@
   const title = document.getElementById("auth-dialog-title");
   const copy = document.getElementById("auth-dialog-copy");
   const continueLink = document.getElementById("auth-dialog-continue");
+  const termsRow = document.getElementById("auth-terms-row");
+  const termsCheckbox = document.getElementById("auth-terms-checkbox");
+  const termsError = document.getElementById("auth-terms-error");
   if (!eyebrow || !title || !copy || !continueLink) {
     return;
   }
+  let currentIntent = "login";
 
   const landingHosts = new Set(["escence.app", "www.escence.app"]);
   const port = window.location.port;
@@ -36,10 +40,18 @@
   };
 
   function openDialog(intent) {
-    const chosen = content[intent] || content.login;
+    currentIntent = intent === "signup" ? "signup" : "login";
+    const chosen = content[currentIntent] || content.login;
     eyebrow.textContent = chosen.eyebrow;
     title.textContent = chosen.title;
     copy.textContent = chosen.copy;
+    if (termsRow && termsCheckbox && termsError) {
+      termsRow.hidden = currentIntent !== "signup";
+      termsError.hidden = true;
+      if (currentIntent === "signup") {
+        termsCheckbox.checked = false;
+      }
+    }
     if (typeof dialog.showModal === "function") {
       dialog.showModal();
     } else {
@@ -61,6 +73,27 @@
       openDialog(trigger.dataset.authIntent);
     });
   });
+
+  continueLink.addEventListener("click", (event) => {
+    if (
+      currentIntent === "signup" &&
+      termsCheckbox &&
+      termsError &&
+      !termsCheckbox.checked
+    ) {
+      event.preventDefault();
+      termsError.hidden = false;
+      termsCheckbox.focus();
+    }
+  });
+
+  if (termsCheckbox && termsError) {
+    termsCheckbox.addEventListener("change", () => {
+      if (termsCheckbox.checked) {
+        termsError.hidden = true;
+      }
+    });
+  }
 
   dialog.querySelectorAll("[data-close-auth]").forEach((closeButton) => {
     closeButton.addEventListener("click", closeDialog);

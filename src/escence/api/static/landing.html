@@ -181,6 +181,11 @@
         <p class="eyebrow" id="auth-dialog-eyebrow">Welcome back</p>
         <h2 id="auth-dialog-title">Log in to Escence</h2>
         <p class="lede" id="auth-dialog-copy">Use your Google account to continue.</p>
+        <label class="auth-terms-check" id="auth-terms-row" hidden>
+          <input type="checkbox" id="auth-terms-checkbox">
+          <span>I agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</span>
+        </label>
+        <p class="small-note auth-terms-error" id="auth-terms-error" hidden>Please agree to the Terms and Privacy Policy to continue.</p>
         <a class="google-btn auth-dialog-google" id="auth-dialog-continue" href="https://app.escence.app/auth/login">
           <img class="google-g" src="/static/google-g.svg" alt="">
           <span>Continue with Google</span>
