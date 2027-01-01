@@ -301,11 +301,11 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					2797C343C3BC57F4BC407F43 = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = "$(ESCENCE_DEVELOPMENT_TEAM)";
 						ProvisioningStyle = Automatic;
 					};
 					44F2E10E11FCE5A73D00DDB3 = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = "$(ESCENCE_DEVELOPMENT_TEAM)";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -442,7 +442,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = "$(ESCENCE_DEVELOPMENT_TEAM)";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -500,7 +500,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = "$(ESCENCE_DEVELOPMENT_TEAM)";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;

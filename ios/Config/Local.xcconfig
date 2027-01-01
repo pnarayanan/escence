@@ -8,5 +8,8 @@ ESCENCE_API_BASE_URL = https:/$()/app.escence.app
 
 // Google Cloud Console -> OAuth 2.0 Client ID -> iOS application.
 // Create one with bundle ID app.escence.ios. Replace both placeholders.
-GOOGLE_IOS_CLIENT_ID = REPLACE_ME.apps.googleusercontent.com
-REVERSED_GOOGLE_CLIENT_ID = com.googleusercontent.apps.replace-me
+GOOGLE_IOS_CLIENT_ID = 596417621302-6eehg30kbh6r90mmikn60p2o0m0hmm6r.apps.googleusercontent.com
+REVERSED_GOOGLE_CLIENT_ID = com.googleusercontent.apps.596417621302-6eehg30kbh6r90mmikn60p2o0m0hmm6r
+
+// Apple Developer Team ID used for automatic signing (Xcode -> Signing & Capabilities).
+ESCENCE_DEVELOPMENT_TEAM = 2V822P2YCW
