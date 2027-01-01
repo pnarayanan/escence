@@ -215,11 +215,14 @@ struct SignInView: View {
     }
 
     private var footerLinks: some View {
-        HStack(spacing: 10) {
-            Link("Terms", destination: config.termsURL)
-            Text("·")
-            Link("Privacy", destination: config.privacyURL)
-            Text("·")
+        VStack(spacing: 7) {
+            HStack(spacing: 9) {
+                Link("About Escence", destination: URL(string: "https://escence.app")!)
+                Text("·")
+                Link("Terms", destination: config.termsURL)
+                Text("·")
+                Link("Privacy", destination: config.privacyURL)
+            }
             Link("contact@escence.app", destination: URL(string: "mailto:contact@escence.app")!)
         }
         .font(.system(size: 12, weight: .medium))
