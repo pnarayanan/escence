@@ -198,10 +198,166 @@ final class APIClientTests: XCTestCase {
         }
     }
 
-    private static func ok(_ request: URLRequest, data: Data) -> HTTPURLResponse {
+    func testLocationsAndShoppingEndpoints() async throws {
+        let locationsData = try TestFixtures.data("locations")
+        let shoppingData = try TestFixtures.data("shopping")
+        let rawShopping = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: shoppingData) as? [[String: Any]]
+        )
+        let firstItemData = try JSONSerialization.data(withJSONObject: rawShopping[0])
+        var seenPaths: [String] = []
+
+        MockURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            seenPaths.append("\(request.httpMethod ?? "") \(path)")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer bearer-token")
+            switch (request.httpMethod, path) {
+            case ("GET", "/locations"):
+                return (Self.ok(request, data: locationsData), locationsData)
+            case ("GET", "/shopping-list"):
+                return (Self.ok(request, data: shoppingData), shoppingData)
+            case ("POST", "/shopping-list"):
+                let body = try XCTUnwrap(Self.bodyData(of: request))
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                XCTAssertEqual(json["name"] as? String, "Oat milk")
+                return (Self.ok(request, data: firstItemData), firstItemData)
+            case ("PATCH", "/shopping-list/shop-milk"):
+                let body = try XCTUnwrap(Self.bodyData(of: request))
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                XCTAssertEqual(json["status"] as? String, "purchased")
+                return (Self.ok(request, data: firstItemData), firstItemData)
+            default:
+                XCTFail("Unexpected request \(request.httpMethod ?? "") \(path)")
+                return (Self.ok(request, data: Data("{}".utf8)), Data("{}".utf8))
+            }
+        }
+
+        let locations = try await client.locations(token: "bearer-token")
+        XCTAssertEqual(locations.count, 5)
+        let items = try await client.shoppingList(token: "bearer-token")
+        XCTAssertEqual(items.count, 3)
+        XCTAssertEqual(items.first?.name, "Milk")
+        _ = try await client.createShoppingItem(token: "bearer-token", name: "Oat milk")
+        _ = try await client.updateShoppingItem(
+            token: "bearer-token",
+            itemID: "shop-milk",
+            status: "purchased"
+        )
+
+        XCTAssertEqual(seenPaths, [
+            "GET /locations",
+            "GET /shopping-list",
+            "POST /shopping-list",
+            "PATCH /shopping-list/shop-milk",
+        ])
+    }
+
+    func testQueuedScanFlowEndpoints() async throws {
+        let uploadData = try TestFixtures.data("scan_upload")
+        let processingData = try TestFixtures.data("scan_detail_processing")
+        let completedData = try TestFixtures.data("scan_detail_completed")
+        var completedCalls = 0
+        var deleteCalled = false
+
+        MockURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer bearer-token")
+            switch (method, path) {
+            case ("POST", "/scans"):
+                XCTAssertEqual(
+                    request.value(forHTTPHeaderField: "Content-Type"),
+                    "application/x-www-form-urlencoded"
+                )
+                let body = try XCTUnwrap(Self.bodyData(of: request))
+                let form = try XCTUnwrap(String(data: body, encoding: .utf8))
+                XCTAssertTrue(form.contains("location=fridge"))
+                XCTAssertTrue(form.contains("video_name=scan.mp4"))
+                XCTAssertTrue(form.contains("content_type=video/mp4"))
+                XCTAssertTrue(form.contains("tier=routine"))
+                XCTAssertTrue(form.contains("note=top%20shelf"))
+                return (Self.ok(request, data: uploadData), uploadData)
+            case ("POST", "/scans/scan-123/complete"):
+                completedCalls += 1
+                return (Self.ok(request, data: completedData), completedData)
+            case ("GET", "/scans/scan-123"):
+                return (Self.ok(request, data: processingData), processingData)
+            case ("DELETE", "/scans/scan-123"):
+                deleteCalled = true
+                return (Self.ok(request, data: Data(), statusCode: 204), Data())
+            default:
+                XCTFail("Unexpected request \(method) \(path)")
+                return (Self.ok(request, data: Data("{}".utf8)), Data("{}".utf8))
+            }
+        }
+
+        let upload = try await client.createQueuedScan(
+            token: "bearer-token",
+            location: "fridge",
+            videoName: "scan.mp4",
+            contentType: "video/mp4",
+            note: "top shelf"
+        )
+        XCTAssertEqual(upload.uploadUrl, "https://r2.test/upload/scan-123.mp4?expires=900")
+        let completed = try await client.completeScan(token: "bearer-token", scanID: "scan-123")
+        XCTAssertEqual(completed.status, .completed)
+        let detail = try await client.scanDetail(token: "bearer-token", scanID: "scan-123")
+        XCTAssertEqual(detail.status, .processing)
+        try await client.deleteScan(token: "bearer-token", scanID: "scan-123")
+        XCTAssertEqual(completedCalls, 1)
+        XCTAssertTrue(deleteCalled)
+    }
+
+    func testSyncScanMultipartAndAccountDeletion() async throws {
+        let syncData = try TestFixtures.data("scan_sync")
+        let videoBytes = Data("fake-mp4-bytes".utf8)
+        var deletedAccount = false
+
+        MockURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer bearer-token")
+            switch (method, path) {
+            case ("POST", "/scans"):
+                let contentType = request.value(forHTTPHeaderField: "Content-Type") ?? ""
+                XCTAssertTrue(contentType.hasPrefix("multipart/form-data; boundary="))
+                let body = try XCTUnwrap(Self.bodyData(of: request))
+                let text = String(decoding: body, as: UTF8.self)
+                XCTAssertTrue(text.contains("name=\"location\"\r\n\r\nfridge"))
+                XCTAssertTrue(text.contains("name=\"video\"; filename=\"scan.mp4\""))
+                XCTAssertTrue(text.contains("fake-mp4-bytes"))
+                return (Self.ok(request, data: syncData), syncData)
+            case ("DELETE", "/auth/account"):
+                deletedAccount = true
+                return (Self.ok(request, data: Data(), statusCode: 204), Data())
+            default:
+                XCTFail("Unexpected request \(method) \(path)")
+                return (Self.ok(request, data: Data("{}".utf8)), Data("{}".utf8))
+            }
+        }
+
+        let sync = try await client.createSyncScan(
+            token: "bearer-token",
+            location: "fridge",
+            videoData: videoBytes,
+            videoName: "scan.mp4",
+            contentType: "video/mp4",
+            note: nil
+        )
+        XCTAssertEqual(sync.scanId, "scan-sync-1")
+        XCTAssertEqual(sync.items.first?.name, "spinach")
+        try await client.deleteAccount(token: "bearer-token")
+        XCTAssertTrue(deletedAccount)
+    }
+
+    private static func ok(
+        _ request: URLRequest,
+        data: Data,
+        statusCode: Int = 200
+    ) -> HTTPURLResponse {
         HTTPURLResponse(
             url: request.url!,
-            statusCode: 200,
+            statusCode: statusCode,
             httpVersion: nil,
             headerFields: ["Content-Type": "application/json"]
         )!

@@ -19,7 +19,7 @@ Early prototype. The tested path currently includes:
 - Gemini and Elorian Glimpse video adapters
 - Pydantic contracts, Postgres storage with household-scoped row-level security
 - Google OIDC and optional Sign in with Apple, hashed server-side sessions, verified-email account linking, invite-only onboarding, and owner join invites
-- Native iOS Slice 1 under `ios/`: Google ID-token sign-in, Keychain bearer sessions, sign out, and a Today screen with pending questions, automatic-resolution undo, and Used it/Tossed actions
+- Native iOS app under `ios/` (Slices 1–3): Google ID-token sign-in and Keychain bearer sessions; Today with questions, undo, and Used it/Tossed; video scanning with 720p/60-second compression, one-time AI-provider consent, direct R2 upload progress, polling, and interrupted-scan recovery; shared Shopping list; grouped Kitchen list; account deletion; local morning reminder that stays silent when nothing is urgent; and a refreshed leaf app icon
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with whole-word shelf-life matching, per-storage estimates (fridge/freezer/pantry/counter), and label-date preservation
 - Self-updating inventory: forgotten-ID matching, partial-scan protection, careful automatic `CONSUMED` after spaced misses, 7-day undo, expired-item “Used or tossed?” questions, restock detection, and storage moves
@@ -144,9 +144,17 @@ invites.
 
 The CLI scan command continues to use the seeded local household for local development. The API/web UI require a valid session cookie for all data endpoints, and state-changing requests require a matching `Origin` header. In production (`ESCENCE_ENV=production`), `/docs` and `/openapi.json` are disabled and session cookies are HTTPS-only.
 
-### Native iOS app (Slice 1)
+### Native iOS app (Slices 1–3)
 
-The SwiftUI client lives in `ios/` as its own Xcode project (bundle ID `app.escence.ios`, iOS 17+). Slice 1 covers Google sign-in, Keychain session storage, sign out, and the real **Today** screen. Scanning, Shopping, Kitchen, account deletion, reminders, and Sign in with Apple are later slices; the Apple capability is intentionally not in the Xcode project until Apple Developer enrollment is approved.
+The SwiftUI client lives in `ios/` as its own Xcode project (bundle ID `app.escence.ios`, iOS 17+). It opens on a five-tab shell shared with the same bearer session:
+
+- **Today:** pending questions, automatic-resolution undo, up to five urgent items, the “next item” line, and Used it/Tossed actions.
+- **Shopping:** shared household list with add, mark purchased, dismiss, reasons, and system share.
+- **Scan:** record with the camera or choose a video from the library; trim to 60 seconds and export 720p MP4; choose a location and optional note; consent once to sending video (and any audio) to **Google Gemini**; upload directly to the signed R2 URL with progress; poll to completion; show observations, warnings, and failures. A pending scan is stored locally so an upload or processing job survives lost connections or the app being closed, and expired upload links are cleaned up automatically. Daily limits, paused scanning, active-scan conflicts, failed scans, storage errors, and permission denials have explicit messages.
+- **Kitchen:** active inventory grouped by configured location, sorted by expiry, with expandable rows, Still here/Used it/Tossed actions, unidentified items, and recently resolved items.
+- **Account:** role, timezone, household ID copy, sign out, in-app account deletion with confirmation, and a local morning reminder toggle/time. The reminder is rescheduled from Today and sends nothing when there are no questions or urgent items.
+
+The Sign in with Apple capability, invite deep links, push notifications, UI test suite, and App Store/TestFlight setup remain later work. The Apple capability is intentionally not in the Xcode project until Apple Developer enrollment is approved.
 
 Backend setup:
 
@@ -156,9 +164,9 @@ Backend setup:
 
 Xcode setup:
 
-1. Edit `ios/Config/Local.xcconfig` and set `GOOGLE_IOS_CLIENT_ID` and `REVERSED_GOOGLE_CLIENT_ID` (the reversed client ID / iOS URL scheme shown for the iOS OAuth client). `ESCENCE_API_BASE_URL` defaults to `https://app.escence.app`; for a local backend use `http:/$()/127.0.0.1:8000`.
-2. Open `ios/Escence.xcodeproj`, select the **Escence** target, and choose your Team under **Signing & Capabilities** (automatic signing) plus your iPhone.
-3. Install and run on the device. Existing members can tap **Continue with Google** directly. New members tap **Have an invite link?**, paste the invite URL (or code), check the Terms/Privacy box, and continue with the invited Google account.
+1. Edit `ios/Config/Local.xcconfig` and set `GOOGLE_IOS_CLIENT_ID`, `REVERSED_GOOGLE_CLIENT_ID` (the reversed client ID / iOS URL scheme shown for the iOS OAuth client), and `ESCENCE_DEVELOPMENT_TEAM` (your Apple Team ID for automatic signing). These identifiers are public configuration, not secrets. `ESCENCE_API_BASE_URL` defaults to `https://app.escence.app`; for a local backend use `http:/$()/127.0.0.1:8000`.
+2. Open `ios/Escence.xcodeproj`, select the **Escence** target, and confirm the Team under **Signing & Capabilities** plus your iPhone.
+3. Install and run on the device. Existing members can tap **Continue with Google** directly. New members tap **Have an invite link?**, paste the invite URL (or code), check the Terms/Privacy box, and continue with the invited Google account. The first scan asks for camera/microphone or photo access as needed and for one-time consent to send video to Google Gemini; the first morning-reminder toggle asks for notification permission.
 4. Run the iOS unit tests with **Product → Test** in Xcode, or from the command line with `xcodebuild -project ios/Escence.xcodeproj -scheme Escence -destination 'platform=iOS Simulator,name=<your simulator>' test`.
 
 `ios/Escence.xcodeproj` is generated from `ios/project.yml` with `xcodegen generate` (run from `ios/` after changing the project definition). Never put Apple `.p8` keys, OAuth client secrets, or signing profiles in the repository.
@@ -340,8 +348,9 @@ The Render Blueprint includes the `escence-worker` service and leaves `ESCENCE_S
 | `src/escence/google_auth.py` | Native iOS Google ID-token verification (signature, issuer, expiry, audience, nonce) |
 | `src/escence/admin.py` | Operator CLI for invites |
 | `ios/` | SwiftUI Xcode project for the native iPhone app (`app.escence.ios`) |
-| `ios/Config/Local.xcconfig` | Public local iOS config: API base URL and Google iOS client identifiers (no secrets) |
+| `ios/Config/Local.xcconfig` | Public local iOS config: API base URL, Google iOS client identifiers, and signing Team ID (no secrets) |
 | `ios/EscenceTests/Fixtures/` | Captured API responses used to keep Swift models aligned with the backend |
+| `ios/EscenceTests/` | Swift unit tests for auth/session, Today, scanning/recovery, Shopping, Kitchen, and reminder planning |
 | `src/escence/presets.py` | Produce shelf-life windows and storage tips |
 | `src/escence/cli.py` | Single-video scan CLI |
 | `src/escence/adapters/gemini.py` | Gemini video adapter |

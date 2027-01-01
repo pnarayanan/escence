@@ -1,27 +1,24 @@
 import SwiftUI
 
 struct TodayView: View {
-    let context: CurrentContext
     let api: APIClient
     let token: String
-    let onSignOut: () -> Void
     let onUnauthorized: @MainActor () -> Void
+    let onStartScan: () -> Void
 
     @StateObject private var model: TodayViewModel
     @Environment(\.scenePhase) private var scenePhase
 
     init(
-        context: CurrentContext,
         api: APIClient,
         token: String,
-        onSignOut: @escaping () -> Void,
-        onUnauthorized: @escaping @MainActor () -> Void
+        onUnauthorized: @escaping @MainActor () -> Void,
+        onStartScan: @escaping () -> Void
     ) {
-        self.context = context
         self.api = api
         self.token = token
-        self.onSignOut = onSignOut
         self.onUnauthorized = onUnauthorized
+        self.onStartScan = onStartScan
         _model = StateObject(
             wrappedValue: TodayViewModel(
                 api: api,
@@ -32,62 +29,78 @@ struct TodayView: View {
     }
 
     var body: some View {
-        ZStack {
-            AppBackground()
-            VStack(spacing: 0) {
-                BrandHeader(context: context, onSignOut: onSignOut)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let actionError = model.actionError {
-                            ErrorBanner(
-                                message: actionError,
-                                onDismiss: model.clearActionError
-                            )
-                        }
-
-                        if !model.hasLoaded {
-                            if let loadError = model.loadError {
-                                LoadFailureCard(
-                                    message: loadError,
-                                    onRetry: { Task { await model.load() } }
-                                )
-                            } else {
-                                LoadingCard()
-                            }
-                        } else if let digest = model.digest {
-                            let content = TodayBuilder.build(
-                                inventory: model.inventory,
-                                digest: digest
-                            )
-                            TodayCard(
-                                content: content,
-                                isRefreshing: model.isLoading,
-                                isBusy: { model.isBusy($0) },
-                                onConsume: { item in Task { await model.consume(item) } },
-                                onToss: { item in Task { await model.toss(item) } },
-                                onConfirm: { item in Task { await model.confirm(item) } }
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 20)
-                    .padding(.bottom, 36)
-                    .frame(maxWidth: 720)
-                    .frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let actionError = model.actionError {
+                    ErrorBanner(
+                        message: actionError,
+                        onDismiss: model.clearActionError
+                    )
                 }
-                .refreshable {
-                    await model.load()
+
+                if !model.hasLoaded {
+                    if let loadError = model.loadError {
+                        LoadFailureCard(
+                            message: loadError,
+                            onRetry: { Task { await model.load() } }
+                        )
+                    } else {
+                        LoadingCard()
+                    }
+                } else if let digest = model.digest {
+                    let content = TodayBuilder.build(
+                        inventory: model.inventory,
+                        digest: digest
+                    )
+                    TodayCard(
+                        content: content,
+                        isRefreshing: model.isLoading,
+                        isBusy: { model.isBusy($0) },
+                        onStartScan: onStartScan,
+                        onConsume: { item in Task { await model.consume(item) } },
+                        onToss: { item in Task { await model.toss(item) } },
+                        onConfirm: { item in Task { await model.confirm(item) } }
+                    )
                 }
             }
+            .padding(.horizontal, 18)
+            .padding(.top, 20)
+            .padding(.bottom, 36)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable {
+            await model.load()
         }
         .task {
             await model.loadIfNeeded()
+            syncMorningReminder()
+        }
+        .onAppear {
+            if model.hasLoaded {
+                Task {
+                    await model.load()
+                    syncMorningReminder()
+                }
+            }
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active, model.hasLoaded {
-                Task { await model.load() }
+                Task {
+                    await model.load()
+                    syncMorningReminder()
+                }
             }
         }
+        .onChange(of: model.digest) { _, _ in
+            syncMorningReminder()
+        }
+    }
+
+    private func syncMorningReminder() {
+        guard let digest = model.digest else { return }
+        let content = TodayBuilder.build(inventory: model.inventory, digest: digest)
+        MorningReminder.shared.update(with: content)
     }
 }
 
@@ -140,6 +153,7 @@ private struct TodayCard: View {
     let content: TodayContent
     let isRefreshing: Bool
     let isBusy: (InventoryItem) -> Bool
+    let onStartScan: () -> Void
     let onConsume: (InventoryItem) -> Void
     let onToss: (InventoryItem) -> Void
     let onConfirm: (InventoryItem) -> Void
@@ -162,7 +176,7 @@ private struct TodayCard: View {
             }
 
             if content.isEmpty {
-                EmptyKitchenView()
+                EmptyKitchenView(onStartScan: onStartScan)
                     .padding(.top, 16)
             }
 
@@ -229,15 +243,20 @@ private struct SectionHeading: View {
 }
 
 private struct EmptyKitchenView: View {
+    let onStartScan: () -> Void
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Your kitchen is empty")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Theme.inkSoft)
-            Text("Add your locations and record your first scan to get started.")
+            Text("Record your first scan to start tracking what’s in your kitchen.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+            Button("Scan your first shelf", action: onStartScan)
+                .buttonStyle(PillButtonStyle(kind: .primary))
+                .padding(.top, 6)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -301,7 +320,7 @@ private struct QuestionRowView: View {
                     .disabled(isBusy)
                     .opacity(isBusy ? 0.55 : 1)
             } else {
-                TodayActions(
+                ItemActions(
                     isBusy: isBusy,
                     onConsume: onConsume,
                     onToss: onToss
@@ -359,7 +378,7 @@ private struct UseRowView: View {
             }
             Spacer(minLength: 4)
 
-            TodayActions(
+            ItemActions(
                 isBusy: isBusy,
                 onConsume: onConsume,
                 onToss: onToss
@@ -376,41 +395,5 @@ private struct UseRowView: View {
                 .stroke(Theme.line, lineWidth: 1)
         )
         .shadow(color: Theme.forest.opacity(0.03), radius: 4, x: 0, y: 2)
-    }
-}
-
-private struct TodayActions: View {
-    let isBusy: Bool
-    let onConsume: () -> Void
-    let onToss: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Button("Used it", action: onConsume)
-                .buttonStyle(PillButtonStyle(kind: .ok))
-                .disabled(isBusy)
-
-            Menu {
-                Button(role: .destructive, action: onToss) {
-                    Label("Tossed", systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(Theme.inkSoft)
-                    .frame(width: 32, height: 32)
-                    .background(
-                        Circle()
-                            .fill(Color.white)
-                    )
-                    .overlay(
-                        Circle()
-                            .stroke(Theme.lineStrong, lineWidth: 1)
-                    )
-            }
-            .disabled(isBusy)
-            .accessibilityLabel("More actions")
-        }
-        .opacity(isBusy ? 0.55 : 1)
     }
 }

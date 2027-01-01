@@ -50,6 +50,12 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Escence uses the camera to record short video pans of your fridge, freezer, pantry, or counter for inventory scans.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Escence uses the microphone to capture optional narration while you record a scan.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Escence lets you choose a video from your library to scan.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

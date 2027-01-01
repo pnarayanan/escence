@@ -18,7 +18,39 @@ protocol TodayAPI {
     func confirmItem(token: String, itemID: String) async throws -> InventoryItem
 }
 
-final class APIClient: AuthAPI, TodayAPI {
+protocol ScanAPI {
+    func locations(token: String) async throws -> [LocationOption]
+    func createQueuedScan(
+        token: String,
+        location: String,
+        videoName: String,
+        contentType: String,
+        note: String?
+    ) async throws -> ScanUploadResponse
+    func createSyncScan(
+        token: String,
+        location: String,
+        videoData: Data,
+        videoName: String,
+        contentType: String,
+        note: String?
+    ) async throws -> SyncScanResponse
+    func completeScan(token: String, scanID: String) async throws -> ScanDetail
+    func scanDetail(token: String, scanID: String) async throws -> ScanDetail
+    func deleteScan(token: String, scanID: String) async throws
+}
+
+protocol ShoppingAPI {
+    func shoppingList(token: String) async throws -> [ShoppingListItem]
+    func createShoppingItem(token: String, name: String) async throws -> ShoppingListItem
+    func updateShoppingItem(token: String, itemID: String, status: String) async throws -> ShoppingListItem
+}
+
+protocol AccountAPI {
+    func deleteAccount(token: String) async throws
+}
+
+final class APIClient: AuthAPI, TodayAPI, ScanAPI, ShoppingAPI, AccountAPI {
     private let baseURL: URL
     private let session: URLSession
     private let decoder: JSONDecoder
@@ -30,6 +62,17 @@ final class APIClient: AuthAPI, TodayAPI {
 
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let raw = try container.decode(String.self)
+            guard let date = APIDateParser.date(from: raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Expected an ISO-8601 timestamp, got \(raw)"
+                )
+            }
+            return date
+        }
         self.decoder = decoder
 
         let encoder = JSONEncoder()
@@ -66,7 +109,11 @@ final class APIClient: AuthAPI, TodayAPI {
         _ = try await sendData(path: "auth/logout", method: "POST", token: token)
     }
 
-    // MARK: - Today
+    func deleteAccount(token: String) async throws {
+        _ = try await sendData(path: "auth/account", method: "DELETE", token: token)
+    }
+
+    // MARK: - Today and kitchen
 
     func inventory(token: String) async throws -> [InventoryItem] {
         try await send(path: "inventory", token: token)
@@ -97,6 +144,121 @@ final class APIClient: AuthAPI, TodayAPI {
         try await send(path: "inventory/\(itemID)/confirm", method: "POST", token: token)
     }
 
+    func locations(token: String) async throws -> [LocationOption] {
+        try await send(path: "locations", token: token)
+    }
+
+    // MARK: - Scanning
+
+    func createQueuedScan(
+        token: String,
+        location: String,
+        videoName: String,
+        contentType: String,
+        note: String?
+    ) async throws -> ScanUploadResponse {
+        var fields: [(String, String)] = [
+            ("location", location),
+            ("video_name", videoName),
+            ("content_type", contentType),
+            ("tier", "routine"),
+        ]
+        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fields.append(("note", note))
+        }
+        return try await send(
+            path: "scans",
+            method: "POST",
+            token: token,
+            body: formBody(fields),
+            contentType: "application/x-www-form-urlencoded"
+        )
+    }
+
+    func createSyncScan(
+        token: String,
+        location: String,
+        videoData: Data,
+        videoName: String,
+        contentType: String,
+        note: String?
+    ) async throws -> SyncScanResponse {
+        let boundary = "EscenceBoundary-\(UUID().uuidString)"
+        var body = Data()
+        appendField(&body, boundary: boundary, name: "location", value: location)
+        appendField(&body, boundary: boundary, name: "tier", value: "routine")
+        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            appendField(&body, boundary: boundary, name: "note", value: note)
+        }
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(
+            Data(
+                "Content-Disposition: form-data; name=\"video\"; filename=\"\(videoName)\"\r\n".utf8
+            )
+        )
+        body.append(Data("Content-Type: \(contentType)\r\n\r\n".utf8))
+        body.append(videoData)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        return try await send(
+            path: "scans",
+            method: "POST",
+            token: token,
+            body: body,
+            contentType: "multipart/form-data; boundary=\(boundary)",
+            timeout: 240
+        )
+    }
+
+    func completeScan(token: String, scanID: String) async throws -> ScanDetail {
+        try await send(
+            path: "scans/\(scanID)/complete",
+            method: "POST",
+            token: token,
+            timeout: 60
+        )
+    }
+
+    func scanDetail(token: String, scanID: String) async throws -> ScanDetail {
+        try await send(path: "scans/\(scanID)", token: token)
+    }
+
+    func deleteScan(token: String, scanID: String) async throws {
+        _ = try await sendData(
+            path: "scans/\(scanID)",
+            method: "DELETE",
+            token: token
+        )
+    }
+
+    // MARK: - Shopping list
+
+    func shoppingList(token: String) async throws -> [ShoppingListItem] {
+        try await send(path: "shopping-list", token: token)
+    }
+
+    func createShoppingItem(token: String, name: String) async throws -> ShoppingListItem {
+        try await send(
+            path: "shopping-list",
+            method: "POST",
+            token: token,
+            body: try encoder.encode(ShoppingItemCreateRequest(name: name))
+        )
+    }
+
+    func updateShoppingItem(
+        token: String,
+        itemID: String,
+        status: String
+    ) async throws -> ShoppingListItem {
+        try await send(
+            path: "shopping-list/\(itemID)",
+            method: "PATCH",
+            token: token,
+            body: try encoder.encode(ShoppingItemUpdateRequest(status: status))
+        )
+    }
+
     // MARK: - Transport
 
     private func send<Response: Decodable>(
@@ -104,14 +266,18 @@ final class APIClient: AuthAPI, TodayAPI {
         method: String = "GET",
         token: String? = nil,
         queryItems: [URLQueryItem] = [],
-        body: Data? = nil
+        body: Data? = nil,
+        contentType: String? = nil,
+        timeout: TimeInterval = 30
     ) async throws -> Response {
         let data = try await sendData(
             path: path,
             method: method,
             token: token,
             queryItems: queryItems,
-            body: body
+            body: body,
+            contentType: contentType,
+            timeout: timeout
         )
         do {
             return try decoder.decode(Response.self, from: data)
@@ -125,18 +291,20 @@ final class APIClient: AuthAPI, TodayAPI {
         method: String = "GET",
         token: String? = nil,
         queryItems: [URLQueryItem] = [],
-        body: Data? = nil
+        body: Data? = nil,
+        contentType: String? = nil,
+        timeout: TimeInterval = 30
     ) async throws -> Data {
         let url = try makeURL(path: path, queryItems: queryItems)
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(contentType ?? "application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
 
@@ -175,6 +343,18 @@ final class APIClient: AuthAPI, TodayAPI {
             throw APIError.invalidResponse()
         }
         return result
+    }
+
+    private func formBody(_ fields: [(String, String)]) -> Data {
+        var components = URLComponents()
+        components.queryItems = fields.map { URLQueryItem(name: $0.0, value: $0.1) }
+        return Data((components.percentEncodedQuery ?? "").utf8)
+    }
+
+    private func appendField(_ body: inout Data, boundary: String, name: String, value: String) {
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
+        body.append(Data("\(value)\r\n".utf8))
     }
 
     private func decodeError(from data: Data, statusCode: Int) -> APIError {

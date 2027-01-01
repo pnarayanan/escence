@@ -1,0 +1,32 @@
+[
+  {
+    "id": "shop-milk",
+    "name": "Milk",
+    "normalized_name": "milk",
+    "status": "open",
+    "source_item_id": "item-milk",
+    "last_outcome": "used",
+    "created_at": "2027-01-01T12:00:00Z",
+    "updated_at": "2027-01-01T12:00:00Z"
+  },
+  {
+    "id": "shop-spinach",
+    "name": "Spinach",
+    "normalized_name": "spinach",
+    "status": "open",
+    "source_item_id": "item-spinach",
+    "last_outcome": "wasted",
+    "created_at": "2026-12-30T12:00:00Z",
+    "updated_at": "2027-01-01T12:00:00Z"
+  },
+  {
+    "id": "shop-eggs",
+    "name": "Eggs",
+    "normalized_name": "eggs",
+    "status": "open",
+    "source_item_id": null,
+    "last_outcome": "low",
+    "created_at": "2026-12-28T12:00:00Z",
+    "updated_at": "2027-01-01T12:00:00Z"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "scan_id": "scan-123",
+  "status": "AWAITING_UPLOAD",
+  "location": "fridge",
+  "upload_url": "https://r2.test/upload/scan-123.mp4?expires=900",
+  "upload_method": "PUT",
+  "upload_headers": {
+    "Content-Type": "video/mp4"
+  },
+  "expires_in_seconds": 900
+}

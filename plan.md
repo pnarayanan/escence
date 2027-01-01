@@ -31,13 +31,13 @@
 - [ ] Barcode lookup, receipt OCR, and reorder integrations.
 - [ ] Additional item categories (cosmetics, electronics, returnable items).
 - [ ] Habit analysis, nutrition-based suggestions, reports, scheduled notifications, and preparation links.
-- [x] Native iOS client foundation (Slice 1) against the hosted FastAPI endpoints; remaining slices tracked below.
+- [x] Native iOS client Slices 1–3 against the hosted FastAPI endpoints; remaining iOS work tracked below.
 
 ## Phase 5: Native iOS App
 
 - [x] **Slice 1 backend:** verify native Google ID tokens (signature, issuer, expiry, allowed audience, nonce), issue hashed Escence bearer sessions, support bearer auth on data endpoints, enforce invite/terms/verified-email/household-isolation rules, and skip cookie CSRF only for bearer requests with no session cookie.
-- [x] **Slice 1 iOS:** `ios/` Xcode project (`app.escence.ios`), Google sign-in, Keychain token storage, sign out, invite-link/code entry with terms consent, real Today screen (questions/undo, urgent items, next-item line, Used it/Tossed), API error handling, and Swift unit tests built from captured API responses.
-- [ ] **Slice 2 scanning:** pick a location, record/choose a video, shrink to 720p and 60 seconds max, consent once to sending video to the named AI provider, upload to the signed URL with progress, poll the result, and handle denied permission, lost connection, app closed mid-upload, failed scans, and daily limits.
-- [ ] **Slice 3:** shared Shopping list, simple Kitchen list, in-app account deletion, and a local morning reminder (no reminder when nothing is urgent).
+- [x] **Slice 1 iOS:** `ios/` Xcode project (`app.escence.ios`), Google sign-in, Keychain token storage, sign out, invite-link/code entry with terms consent, real Today screen (questions/undo, urgent items, next-item line, Used it/Tossed), About Escence link, refreshed leaf app icon, API error handling, and Swift unit tests built from captured API responses.
+- [x] **Slice 2 scanning:** five-tab shell; pick a location and optional note, record/choose a video, trim to 60 seconds and export 720p MP4, consent once to sending video/audio to Google Gemini, upload directly to the signed R2 URL with progress, poll to completion, display observations/warnings, and handle camera permission denial, lost connection, app closed mid-upload (persisted pending scan + resume/cleanup), expired links, failed scans, active-scan conflicts, and daily/budget limits.
+- [x] **Slice 3:** shared Shopping list with add/purchase/dismiss/share, grouped Kitchen list with expandable rows and actions, in-app account deletion, and a local morning reminder (scheduled only when questions or urgent items exist; silent when nothing is urgent).
 - [ ] **Later:** Sign in with Apple (after Apple Developer approval), invite deep links, push notifications, UI tests, and App Store setup.
 - [ ] Keep the web app working throughout and never commit secrets or Apple private keys.

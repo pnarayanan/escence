@@ -45,6 +45,57 @@ final class APIModelsTests: XCTestCase {
         XCTAssertEqual(auth.context.householdId, me.householdId)
     }
 
+    func testDecodesScanShoppingAndLocationResponses() throws {
+        let locations = try TestFixtures.decode([LocationOption].self, from: "locations")
+        XCTAssertEqual(locations.map(\.name), ["fridge", "freezer", "pantry", "counter", "garage_freezer"])
+        XCTAssertEqual(locations.last?.kind, "freezer")
+
+        let shopping = try TestFixtures.decode([ShoppingListItem].self, from: "shopping")
+        XCTAssertEqual(shopping.map(\.id), ["shop-milk", "shop-spinach", "shop-eggs"])
+        XCTAssertEqual(shopping.first?.lastOutcome, "used")
+        XCTAssertEqual(shopping.last?.lastOutcome, "low")
+        XCTAssertEqual(
+            shopping.first?.createdAt,
+            APIDateParser.date(from: "2027-01-01T12:00:00Z")
+        )
+
+        let upload = try TestFixtures.decode(ScanUploadResponse.self, from: "scan_upload")
+        XCTAssertEqual(upload.scanId, "scan-123")
+        XCTAssertEqual(upload.status, .awaitingUpload)
+        XCTAssertEqual(upload.uploadMethod, "PUT")
+        XCTAssertEqual(upload.uploadHeaders["Content-Type"], "video/mp4")
+        XCTAssertEqual(upload.expiresInSeconds, 900)
+
+        let processing = try TestFixtures.decode(ScanDetail.self, from: "scan_detail_processing")
+        XCTAssertEqual(processing.status, .processing)
+        XCTAssertTrue(processing.observations.isEmpty)
+
+        let completed = try TestFixtures.decode(ScanDetail.self, from: "scan_detail_completed")
+        XCTAssertEqual(completed.status, .completed)
+        XCTAssertEqual(completed.observations.map(\.name), ["spinach", "milk", "unidentified jar"])
+        XCTAssertEqual(completed.observations.first?.brand, "Earthbound")
+        XCTAssertEqual(completed.observations.first?.confidence, 0.92)
+        XCTAssertEqual(completed.observations.last?.isIdentified, false)
+        XCTAssertEqual(completed.warnings, ["Audio was quiet in this clip."])
+        XCTAssertEqual(completed.transcript, "This is the top shelf and the door.")
+
+        let failed = try TestFixtures.decode(ScanDetail.self, from: "scan_detail_failed")
+        XCTAssertEqual(failed.status, .failed)
+        XCTAssertEqual(failed.errorCode, "scan_failed")
+
+        let sync = try TestFixtures.decode(SyncScanResponse.self, from: "scan_sync")
+        XCTAssertEqual(sync.scanId, "scan-sync-1")
+        XCTAssertEqual(sync.provider, "gemini")
+        XCTAssertEqual(sync.items.first?.name, "spinach")
+        XCTAssertEqual(sync.observations.count, 3)
+    }
+
+    func testAPIDateParserHandlesFractionalAndWholeSeconds() {
+        XCTAssertNotNil(APIDateParser.date(from: "2027-01-01T12:00:00Z"))
+        XCTAssertNotNil(APIDateParser.date(from: "2027-01-01T12:00:00.123456+00:00"))
+        XCTAssertNil(APIDateParser.date(from: "2027-01-01"))
+    }
+
     func testLocalDateRejectsImpossibleDates() {
         XCTAssertNil(LocalDate(isoString: "2027-02-30"))
         XCTAssertNil(LocalDate(isoString: "2027-13-01"))

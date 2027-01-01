@@ -1,0 +1,14 @@
+{
+  "scan_id": "scan-123",
+  "status": "FAILED",
+  "tier": "routine",
+  "location": "fridge",
+  "video_name": "fridge.mp4",
+  "video_available": true,
+  "transcript": null,
+  "warnings": [],
+  "error_code": "scan_failed",
+  "created_at": "2027-01-01T12:00:00Z",
+  "updated_at": "2027-01-01T12:00:00Z",
+  "observations": []
+}

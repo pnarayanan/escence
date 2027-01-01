@@ -13,19 +13,20 @@ struct RootView: View {
             case .signedOut:
                 SignInView(config: config)
             case .signedIn(let context):
-                TodayView(
+                MainTabView(
                     context: context,
                     api: api,
+                    config: config,
                     token: session.token ?? "",
                     onSignOut: signOut,
-                    onUnauthorized: { session.handleUnauthorized() }
+                    onUnauthorized: sessionEnded
                 )
                 .id(context.userId)
             case .unavailable(let message):
                 SessionUnavailableView(
                     message: message,
                     onRetry: { Task { await session.restore() } },
-                    onSignOut: { Task { await session.signOut() } }
+                    onSignOut: signOut
                 )
             }
         }
@@ -36,9 +37,16 @@ struct RootView: View {
 
     private func signOut() {
         GoogleSignInService.shared.signOut()
+        MorningReminder.shared.clearPending()
         Task {
             await session.signOut()
         }
+    }
+
+    private func sessionEnded() {
+        GoogleSignInService.shared.signOut()
+        MorningReminder.shared.clearPending()
+        session.handleUnauthorized()
     }
 }
 

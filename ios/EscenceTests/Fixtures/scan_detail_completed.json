@@ -1,0 +1,65 @@
+{
+  "scan_id": "scan-123",
+  "status": "COMPLETED",
+  "tier": "routine",
+  "location": "fridge",
+  "video_name": "fridge.mp4",
+  "video_available": true,
+  "transcript": "This is the top shelf and the door.",
+  "warnings": [
+    "Audio was quiet in this clip."
+  ],
+  "error_code": null,
+  "created_at": "2027-01-01T12:00:00Z",
+  "updated_at": "2027-01-01T12:00:00Z",
+  "observations": [
+    {
+      "item_id": null,
+      "name": "spinach",
+      "brand": "Earthbound",
+      "category": null,
+      "location": "top shelf",
+      "quantity_note": "1 bag",
+      "identified": true,
+      "amount_left": "unknown",
+      "seen": true,
+      "empty_spot": false,
+      "narrated_finished": false,
+      "observed_expires_at": null,
+      "confidence": 0.92,
+      "notes": null
+    },
+    {
+      "item_id": null,
+      "name": "milk",
+      "brand": null,
+      "category": null,
+      "location": "door",
+      "quantity_note": "half gallon",
+      "identified": true,
+      "amount_left": "unknown",
+      "seen": true,
+      "empty_spot": false,
+      "narrated_finished": false,
+      "observed_expires_at": null,
+      "confidence": 0.88,
+      "notes": null
+    },
+    {
+      "item_id": null,
+      "name": "unidentified jar",
+      "brand": null,
+      "category": null,
+      "location": "bottom shelf",
+      "quantity_note": "1",
+      "identified": false,
+      "amount_left": "unknown",
+      "seen": true,
+      "empty_spot": false,
+      "narrated_finished": false,
+      "observed_expires_at": null,
+      "confidence": 0.35,
+      "notes": null
+    }
+  ]
+}

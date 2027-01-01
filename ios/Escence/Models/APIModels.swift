@@ -156,3 +156,109 @@ struct GoogleSignInRequest: Encodable, Sendable {
 struct ResolveItemRequest: Encodable, Sendable {
     let status: String
 }
+
+enum APIDateParser {
+    static func date(from raw: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: raw) {
+            return date
+        }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: raw)
+    }
+}
+
+struct LocationOption: Decodable, Identifiable, Equatable, Sendable {
+    let name: String
+    let kind: String
+
+    var id: String { name }
+}
+
+enum ScanStatus: String, Decodable, Equatable, Sendable {
+    case awaitingUpload = "AWAITING_UPLOAD"
+    case queued = "QUEUED"
+    case processing = "PROCESSING"
+    case completed = "COMPLETED"
+    case failed = "FAILED"
+}
+
+struct ScanObservation: Decodable, Equatable, Sendable {
+    let itemId: String?
+    let name: String
+    let brand: String?
+    let category: String?
+    let location: String?
+    let quantityNote: String?
+    let identified: Bool?
+    let amountLeft: String?
+    let seen: Bool?
+    let emptySpot: Bool?
+    let narratedFinished: Bool?
+    let observedExpiresAt: LocalDate?
+    let confidence: Double?
+    let notes: String?
+
+    var isIdentified: Bool { identified ?? true }
+}
+
+struct ScanDetail: Decodable, Equatable, Sendable {
+    let scanId: String
+    let status: ScanStatus
+    let tier: String
+    let location: String?
+    let videoName: String?
+    let videoAvailable: Bool
+    let transcript: String?
+    let warnings: [String]
+    let errorCode: String?
+    let observations: [ScanObservation]
+}
+
+struct ScanUploadResponse: Decodable, Equatable, Sendable {
+    let scanId: String
+    let status: ScanStatus
+    let location: String?
+    let uploadUrl: String
+    let uploadMethod: String
+    let uploadHeaders: [String: String]
+    let expiresInSeconds: Int
+}
+
+struct SyncScanResponse: Decodable, Equatable, Sendable {
+    let scanId: String
+    let status: ScanStatus
+    let tier: String
+    let location: String?
+    let provider: String
+    let model: String
+    let videoName: String?
+    let latencyMs: Int
+    let inputTokens: Int
+    let outputTokens: Int
+    let reasoningTokens: Int
+    let transcript: String?
+    let warnings: [String]
+    let observations: [ScanObservation]
+    let items: [InventoryItem]
+}
+
+struct ShoppingListItem: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let normalizedName: String
+    let status: String
+    let sourceItemId: String?
+    let lastOutcome: String?
+    let createdAt: Date
+    let updatedAt: Date
+}
+
+struct ShoppingItemCreateRequest: Encodable, Sendable {
+    let name: String
+}
+
+struct ShoppingItemUpdateRequest: Encodable, Sendable {
+    let status: String
+}

@@ -1,0 +1,22 @@
+[
+  {
+    "name": "fridge",
+    "kind": "fridge"
+  },
+  {
+    "name": "freezer",
+    "kind": "freezer"
+  },
+  {
+    "name": "pantry",
+    "kind": "pantry"
+  },
+  {
+    "name": "counter",
+    "kind": "counter"
+  },
+  {
+    "name": "garage_freezer",
+    "kind": "freezer"
+  }
+]
