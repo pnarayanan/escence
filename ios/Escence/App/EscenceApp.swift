@@ -47,6 +47,7 @@ struct EscenceApp: App {
             RootView(api: api, config: config)
                 .environmentObject(session)
                 .tint(Theme.accent)
+                .preferredColorScheme(.light)
         }
     }
 }
