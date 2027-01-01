@@ -23,6 +23,7 @@ EXPECTED_ROUTES = {
     ("GET", "/ready"),
     ("GET", "/auth/login"),
     ("GET", "/auth/google"),
+    ("POST", "/auth/native/google"),
     ("GET", "/auth/providers"),
     ("GET", "/auth/apple"),
     ("POST", "/auth/apple/callback"),
@@ -273,3 +274,49 @@ def test_household_a_cannot_access_household_b(
     )
     assert invite.status_code == 404
     assert invite.json()["detail"]["code"] == "household_not_found"
+
+
+def test_bearer_household_a_cannot_access_household_b(
+    tmp_path,
+    admin_conn,
+    make_household,
+    make_bearer_client,
+) -> None:
+    house_a = make_household(house_name="Bearer House A")
+    house_b = make_household(house_name="Bearer House B")
+    client_a = make_bearer_client(house_a["user_id"])
+    client_b = make_bearer_client(house_b["user_id"])
+    item_b, scan_b = _seed_household_data(admin_conn, house_b, tmp_path)
+
+    assert client_a.get("/auth/session").json() == {"authenticated": True}
+    assert client_a.get("/inventory").json() == []
+    assert client_a.get("/scans").json() == []
+    assert client_a.get("/shopping-list").json() == []
+    assert client_a.get(f"/scans/{scan_b}").status_code == 404
+    assert client_a.delete(f"/scans/{scan_b}").status_code == 404
+    assert client_a.get(f"/scans/{scan_b}/video").status_code == 404
+    assert client_a.delete(f"/households/{house_b['household_id']}").status_code == 404
+    assert (
+        client_a.post(
+            f"/inventory/{item_b.id}/resolve",
+            json={"status": "WASTED"},
+        ).status_code
+        == 404
+    )
+    assert client_a.post(f"/inventory/{item_b.id}/confirm").status_code == 404
+    assert (
+        client_a.post(
+            f"/households/{house_b['household_id']}/invites",
+            json={"email": "friend@example.com"},
+        ).status_code
+        == 404
+    )
+
+    # Bearer writes without Origin work for the caller's own household.
+    created = client_a.post("/shopping-list", json={"name": "Milk"})
+    assert created.status_code == 201
+    assert client_b.get("/shopping-list").json() == []
+
+    bad_client = make_bearer_client(house_a["user_id"])
+    bad_client.headers["Authorization"] = "Bearer not-a-valid-token"
+    assert bad_client.get("/auth/me").status_code == 401

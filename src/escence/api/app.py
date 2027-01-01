@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from escence import __version__, apple_auth, auth, db, service, storage
+from escence import __version__, apple_auth, auth, db, google_auth, service, storage
 from escence.adapters.registry import resolve_tier_config
 from escence.api.models import (
     CurrentContextResponse,
@@ -36,6 +36,8 @@ from escence.api.models import (
     InviteResponse,
     LocationCreateRequest,
     LocationResponse,
+    NativeAuthResponse,
+    NativeGoogleAuthRequest,
     ResolveRequest,
     ScanDetailResponse,
     ScanResponse,
@@ -80,6 +82,18 @@ def _api_error(status_code: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, "message": message})
 
 
+def _bearer_token(request: Request) -> str | None:
+    header = request.headers.get("authorization") or ""
+    if header.lower().startswith("bearer "):
+        token = header[7:].strip()
+        return token or None
+    return None
+
+
+def _session_or_bearer_token(request: Request) -> str | None:
+    return _bearer_token(request) or request.cookies.get(auth.SESSION_COOKIE_NAME)
+
+
 def _session_cookie_max_age() -> int:
     return (
         int(os.environ.get("ESCENCE_SESSION_TTL_DAYS", str(auth.DEFAULT_SESSION_TTL_DAYS))) * 86400
@@ -118,8 +132,8 @@ def _build_oauth_client():
 
 
 def get_current_context(request: Request) -> RequestContext:
-    """Resolve the authenticated session into a household/user context."""
-    raw_token = request.cookies.get(auth.SESSION_COOKIE_NAME)
+    """Resolve a cookie or bearer session into a household/user context."""
+    raw_token = _session_or_bearer_token(request)
     if not raw_token:
         raise _api_error(401, "not_authenticated", "Sign in required")
     conn = db.connect()
@@ -133,8 +147,8 @@ def get_current_context(request: Request) -> RequestContext:
 
 
 def get_authenticated_user(request: Request) -> str:
-    """Resolve a valid session to a user ID even if they have no household."""
-    raw_token = request.cookies.get(auth.SESSION_COOKIE_NAME)
+    """Resolve a valid cookie/bearer session to a user ID even without a household."""
+    raw_token = _session_or_bearer_token(request)
     if not raw_token:
         raise _api_error(401, "not_authenticated", "Sign in required")
     conn = db.connect()
@@ -271,10 +285,12 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def csrf_origin_check(request: Request, call_next):
-        if (
-            request.method in {"POST", "PUT", "PATCH", "DELETE"}
-            and request.url.path != "/auth/apple/callback"
-        ):
+        bearer = _bearer_token(request)
+        has_session_cookie = auth.SESSION_COOKIE_NAME in request.cookies
+        skip_origin_check = request.url.path in {"/auth/apple/callback", "/auth/native/google"} or (
+            bearer is not None and not has_session_cookie
+        )
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not skip_origin_check:
             origin = request.headers.get("origin")
             allowed_origins = {
                 _request_origin(request),
@@ -396,6 +412,85 @@ def create_app() -> FastAPI:
             ),
             "apple": apple_auth.AppleConfig.from_env() is not None,
         }
+
+    @app.post("/auth/native/google", response_model=NativeAuthResponse)
+    def auth_native_google(
+        body: NativeGoogleAuthRequest,
+    ) -> NativeAuthResponse:
+        cfg = load_config()
+        try:
+            claims = google_auth.verify_google_id_token(
+                body.id_token,
+                nonce=body.nonce,
+            )
+        except google_auth.GoogleAuthError:
+            logger.info("Rejected native Google ID token")
+            raise _api_error(
+                401,
+                "invalid_google_token",
+                "Google sign-in could not be verified",
+            ) from None
+        email = claims.get("email")
+        email_verified_value = claims.get("email_verified")
+        email_verified = email_verified_value is True or str(email_verified_value).lower() == "true"
+        if not isinstance(email, str) or not email_verified:
+            raise _api_error(
+                403,
+                "email_unverified",
+                "A verified Google email is required",
+            )
+        if body.invite_token and not body.terms_accepted:
+            raise _api_error(
+                403,
+                "terms_required",
+                "Please agree to the Terms and Privacy Policy to continue",
+            )
+        raw_name = claims.get("name")
+        name = raw_name if isinstance(raw_name, str) else None
+        conn = db.connect()
+        try:
+            result = auth.complete_sign_in(
+                conn,
+                issuer=str(claims["iss"]),
+                subject=str(claims["sub"]),
+                email=email,
+                email_verified=True,
+                name=name,
+                invite_token=body.invite_token,
+                terms_accepted=body.terms_accepted,
+            )
+        finally:
+            conn.close()
+        if result.status != "ok" or result.session_token is None or result.household_id is None:
+            if result.status == "invite_required":
+                raise _api_error(
+                    403,
+                    "invite_required",
+                    "Escence is invite-only; an invite is required",
+                )
+            raise _api_error(403, "invalid_invite", "That invite is not valid")
+        conn = db.connect()
+        try:
+            context = auth.get_session_context(conn, result.session_token)
+        finally:
+            conn.close()
+        if context is None:
+            raise _api_error(401, "not_authenticated", "Sign in required")
+        ttl_days = int(
+            os.environ.get(
+                "ESCENCE_SESSION_TTL_DAYS",
+                str(auth.DEFAULT_SESSION_TTL_DAYS),
+            )
+        )
+        return NativeAuthResponse(
+            token=result.session_token,
+            user_id=context.user_id,
+            household_id=context.household_id,
+            role=context.role,
+            timezone=context.timezone,
+            scan_mode="queue" if cfg.storage.backend == "r2" else "sync",
+            expires_in_days=ttl_days,
+        )
 
     @app.get("/auth/apple", response_model=None)
     async def auth_apple(
@@ -533,7 +628,7 @@ def create_app() -> FastAPI:
 
     @app.get("/auth/session")
     def auth_session(request: Request) -> dict[str, bool]:
-        raw_token = request.cookies.get(auth.SESSION_COOKIE_NAME)
+        raw_token = _session_or_bearer_token(request)
         if not raw_token:
             return {"authenticated": False}
         conn = db.connect()
@@ -573,15 +668,19 @@ def create_app() -> FastAPI:
         )
         return response
 
-    @app.post("/auth/logout")
-    def auth_logout(request: Request) -> RedirectResponse:
-        raw_token = request.cookies.get(auth.SESSION_COOKIE_NAME)
+    @app.post("/auth/logout", response_model=None)
+    def auth_logout(request: Request) -> Response:
+        bearer = _bearer_token(request)
+        has_cookie = auth.SESSION_COOKIE_NAME in request.cookies
+        raw_token = bearer or request.cookies.get(auth.SESSION_COOKIE_NAME)
         if raw_token:
             conn = db.connect()
             try:
                 auth.revoke_session(conn, raw_token)
             finally:
                 conn.close()
+        if bearer is not None and not has_cookie:
+            return JSONResponse({"status": "ok"})
         response = RedirectResponse("/", status_code=303)
         response.delete_cookie(
             auth.SESSION_COOKIE_NAME,

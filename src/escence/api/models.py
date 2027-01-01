@@ -138,3 +138,25 @@ class ShoppingItemUpdateRequest(BaseModel):
     """Mark a shopping entry purchased or dismissed."""
 
     status: ShoppingStatus
+
+
+class NativeGoogleAuthRequest(BaseModel):
+    """Native iOS Google sign-in: verified ID token plus optional invite."""
+
+    id_token: str = Field(..., min_length=20)
+    nonce: str = Field(..., min_length=8, max_length=256)
+    invite_token: str | None = None
+    terms_accepted: bool = False
+
+
+class NativeAuthResponse(BaseModel):
+    """Bearer session returned to the native client after sign-in."""
+
+    token: str
+    token_type: str = "bearer"
+    user_id: str
+    household_id: str
+    role: str | None = None
+    timezone: str = "UTC"
+    scan_mode: str = "sync"
+    expires_in_days: int

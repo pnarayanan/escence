@@ -90,6 +90,7 @@ class FakeObjectStorage:
         self.objects.pop(key, None)
         self.content_types.pop(key, None)
 
+
 TABLES = (
     "item_events",
     "usage_log",
@@ -146,6 +147,20 @@ def make_client(app_conn):
         client = TestClient(create_app(), base_url="https://testserver")
         client.cookies.set(auth.SESSION_COOKIE_NAME, token, path="/")
         client.headers.update({"Origin": "https://testserver"})
+        return client
+
+    return _make
+
+
+@pytest.fixture
+def make_bearer_client(app_conn):
+    """Build an unauthenticated-cookie client using only Authorization: Bearer."""
+
+    def _make(user_id: str) -> TestClient:
+        with app_conn.transaction():
+            token = auth.create_session(app_conn, user_id)
+        client = TestClient(create_app(), base_url="https://testserver")
+        client.headers.update({"Authorization": f"Bearer {token}"})
         return client
 
     return _make
