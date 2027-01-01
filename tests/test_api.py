@@ -253,6 +253,8 @@ def test_web_ui_is_served() -> None:
     assert 'capture="environment"' not in index.text
     assert "Recent scans" in index.text
     assert "What to use first" in index.text
+    assert "Know what’s in your kitchen—and what to use first." in index.text
+    assert "plan what to get" in index.text
     assert "What to buy next" in index.text
     assert 'id="shopping-list"' in index.text
     assert 'id="today-use-list"' in index.text
@@ -296,6 +298,12 @@ def test_landing_page_served_on_apex_host() -> None:
     landing = apex.get("/")
     assert landing.status_code == 200
     assert "Stay on top of your kitchen. Waste less." in landing.text
+    assert "Escence keeps track of what’s in your kitchen so you can use things in" in landing.text
+    assert "time, waste less, and plan what to get." in landing.text
+    assert "Three simple steps." in landing.text
+    assert "See what to use first." in landing.text
+    assert "plan meals" not in landing.text
+    assert "ledger" not in landing.text
     assert "https://app.escence.app/" in landing.text
     assert ">Sign up</a>" in landing.text
     assert ">Log in</a>" in landing.text

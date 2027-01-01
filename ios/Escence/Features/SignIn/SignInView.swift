@@ -35,13 +35,13 @@ struct SignInView: View {
     private var signInCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Eyebrow(text: "Private beta")
-            Text("A calmer way to keep track of what’s in your kitchen.")
+            Text("Know what’s in your kitchen—and what to use first.")
                 .font(.system(size: 34, weight: .semibold, design: .serif))
                 .tracking(-0.8)
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
-            Text("Escence turns short video pans of your fridge, freezer, and pantry into a clear inventory with expiry dates and useful next steps.")
+            Text("Escence keeps track of what you have so you can use things in time, waste less, and plan what to get.")
                 .font(.system(size: 16))
                 .foregroundStyle(Theme.inkSoft)
                 .lineSpacing(3)
