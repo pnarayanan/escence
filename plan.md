@@ -31,4 +31,13 @@
 - [ ] Barcode lookup, receipt OCR, and reorder integrations.
 - [ ] Additional item categories (cosmetics, electronics, returnable items).
 - [ ] Habit analysis, nutrition-based suggestions, reports, scheduled notifications, and preparation links.
-- [ ] Native iOS client against the hosted FastAPI endpoints.
+- [x] Native iOS client foundation (Slice 1) against the hosted FastAPI endpoints; remaining slices tracked below.
+
+## Phase 5: Native iOS App
+
+- [x] **Slice 1 backend:** verify native Google ID tokens (signature, issuer, expiry, allowed audience, nonce), issue hashed Escence bearer sessions, support bearer auth on data endpoints, enforce invite/terms/verified-email/household-isolation rules, and skip cookie CSRF only for bearer requests with no session cookie.
+- [x] **Slice 1 iOS:** `ios/` Xcode project (`app.escence.ios`), Google sign-in, Keychain token storage, sign out, invite-link/code entry with terms consent, real Today screen (questions/undo, urgent items, next-item line, Used it/Tossed), API error handling, and Swift unit tests built from captured API responses.
+- [ ] **Slice 2 scanning:** pick a location, record/choose a video, shrink to 720p and 60 seconds max, consent once to sending video to the named AI provider, upload to the signed URL with progress, poll the result, and handle denied permission, lost connection, app closed mid-upload, failed scans, and daily limits.
+- [ ] **Slice 3:** shared Shopping list, simple Kitchen list, in-app account deletion, and a local morning reminder (no reminder when nothing is urgent).
+- [ ] **Later:** Sign in with Apple (after Apple Developer approval), invite deep links, push notifications, UI tests, and App Store setup.
+- [ ] Keep the web app working throughout and never commit secrets or Apple private keys.

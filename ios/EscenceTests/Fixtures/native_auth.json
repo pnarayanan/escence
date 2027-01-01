@@ -1,0 +1,10 @@
+{
+  "token": "native-test-token",
+  "token_type": "bearer",
+  "user_id": "00000000-0000-0000-0000-000000000001",
+  "household_id": "00000000-0000-0000-0000-000000000002",
+  "role": "owner",
+  "timezone": "UTC",
+  "scan_mode": "queue",
+  "expires_in_days": 30
+}

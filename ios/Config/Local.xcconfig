@@ -1,0 +1,12 @@
+// Escence iOS local configuration.
+// Client IDs and URLs are not secrets. Keep Apple private keys and OAuth client
+// secrets out of this file and out of Git.
+//
+// xcconfig treats "//" as a comment, so the URL uses $() to preserve it.
+ESCENCE_API_BASE_URL = https:/$()/app.escence.app
+// For a local backend, use: http:/$()/127.0.0.1:8000
+
+// Google Cloud Console -> OAuth 2.0 Client ID -> iOS application.
+// Create one with bundle ID app.escence.ios. Replace both placeholders.
+GOOGLE_IOS_CLIENT_ID = REPLACE_ME.apps.googleusercontent.com
+REVERSED_GOOGLE_CLIENT_ID = com.googleusercontent.apps.replace-me

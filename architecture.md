@@ -19,7 +19,7 @@ Out of scope for v1 (schema fields remain compatible):
 - Non-grocery categories (cosmetics, electronics, returnable items).
 - Nutrition targets, habit analysis, and spending reports.
 - Scheduled push notifications and recipe link lookup.
-- Native mobile client.
+- Native iOS scanning, Shopping, Kitchen, account deletion, reminders, and Sign in with Apple (later slices; Slice 1 native auth + Today is implemented in `ios/`).
 
 ## Stack
 
@@ -29,7 +29,8 @@ Out of scope for v1 (schema fields remain compatible):
 - **Object storage:** local filesystem in development; private Cloudflare R2 bucket with presigned URLs in hosted queue mode.
 - **API and worker:** FastAPI web service plus a background worker using the same Docker image; Postgres job table for queueing/leases.
 - **Media:** `ffmpeg` (used only for frame extraction when a model lacks native video input).
-- **Tests and lint:** `pytest` and `ruff`.
+- **iOS client (Slice 1):** SwiftUI (iOS 17+), `GoogleSignIn` iOS SDK via Swift Package Manager, Keychain session storage, and XcodeGen (`ios/project.yml`) for the generated Xcode project. The Xcode project lives in the same repository but remains separate from the Python package.
+- **Tests and lint:** `pytest`, `ruff`, and Xcode unit tests for the iOS client.
 - **Deployment target:** containerized FastAPI web + worker with managed Postgres and private-network DB access; telemetry, retention, spend caps, and restore drills remain M6 work.
 
 ## Design Rules
@@ -53,6 +54,7 @@ Out of scope for v1 (schema fields remain compatible):
 12. **Limits and timeouts:** server-side provider/tier allowlists, upload size/type checks, daily per-household scan quota, a global UTC-day scan/spend cap, and explicit provider polling/request timeouts.
 13. **Retention and deletion:** the worker deletes videos older than the retention window (default 30 days) and marks `scans.video_deleted_at`; raw model artifacts and inventory history remain. Scan, account, and household deletion remove associated local/R2 artifacts; sole-member household deletion and ownership transfer are handled transactionally.
 14. **Privacy and readiness:** `/privacy` serves a plain-language privacy page; `/health` is process-only and `/ready` verifies database connectivity. External error tracking/alerts and a restore drill remain M6 follow-ups.
+15. **Native sign-in:** the iOS app obtains a Google ID token bound to a client-generated nonce and posts it to `/auth/native/google`. The backend verifies the token signature, issuer, expiry, nonce, and that the audience is one of our configured Google client IDs; it then applies the same invite, verified-email, terms, and household-isolation rules as the web flow. Escence issues its own random bearer token, stores only its hash in `sessions`, and the app keeps the raw token in the Keychain. Bearer requests without a session cookie skip the cookie `Origin` check; cookie-authenticated browser writes still require it.
 
 ## Layers
 
@@ -60,7 +62,15 @@ Out of scope for v1 (schema fields remain compatible):
 - **Storage (`src/escence/migrations/`, `src/escence/db.py`):** Postgres persistence behind household-scoped functions with row-level security returning Pydantic models; the `locations` table holds seeded defaults and household-defined names; `jobs` holds queued/leased worker jobs and `claim_next_job` is a narrowly scoped security-definer function for worker claiming.
 - **Object storage and worker (`src/escence/storage.py`, `src/escence/worker.py`):** R2 presigning/download/upload plus the background worker loop, lease heartbeat, retry classification, fencing, and atomic result application.
 - **Config (`config.yaml`, `src/escence/config.py`):** Maps `routine`, `thorough`, and `reanalyze` tiers to provider adapters, sets local paths, and defines server-side API limits/allowlists.
-- **Auth (`src/escence/auth.py`, `src/escence/admin.py`):** Validates OIDC claims, stores hashed sessions, claims single-use invites, and creates household memberships.
+- **Auth (`src/escence/auth.py`, `src/escence/google_auth.py`, `src/escence/admin.py`):** Validates OIDC/Google ID-token claims, stores hashed sessions, claims single-use invites, and creates household memberships. Native bearer sessions use the same `sessions` table and authorization checks as browser sessions.
 - **Presets (`src/escence/presets.py`):** Shelf-life windows and storage tips for common vegetables, used when no label date is visible.
 - **Provider adapters (`src/escence/adapters/`):** Thin wrappers per model provider (Gemini first, then Elorian Glimpse) returning normalized `ScanResult`, raw JSON, and `UsageLog`.
 - **Transition logic and orchestration:** Deterministic Python rules (`PRESENT` / `UNSEEN` / `CONSUMED` / `WASTED`) in `diff_engine.py`; replay helpers and fixtures; shared service layer (`service.py`); CLI, FastAPI, and static web UI.
+
+## iOS client (Slice 1)
+
+- **Project:** `ios/Escence.xcodeproj` is generated from `ios/project.yml`; bundle ID `app.escence.ios`; SwiftUI app target plus an `EscenceTests` unit-test target. Public client settings live in `ios/Config/Local.xcconfig`; Apple private keys and OAuth secrets never do.
+- **Sign-in:** `GoogleSignInService` runs the Google SDK flow with a fresh random nonce, then `SessionStore` posts the Google ID token to `/auth/native/google` together with an optional pasted invite link/code and terms acceptance. The backend returns an Escence bearer token, saved through `KeychainTokenStore` (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). On launch `SessionStore` restores the token via `/auth/me`; a 401 clears it, and network failures keep it for retry.
+- **API client:** `APIClient` builds Swift `Codable` models from the real API response shapes (snake_case + `YYYY-MM-DD` dates), attaches `Authorization: Bearer`, and maps the API's `{detail: {code, message}}` errors to typed `APIError` values. Captured responses in `ios/EscenceTests/Fixtures/` guard against model drift.
+- **Today:** `TodayViewModel` loads `/inventory` and `/digest` together and applies the same rules as the web UI: pending questions and automatic-resolution undo first, then up to five identified, unanswered items expiring within three days; otherwise a "next item" line or "Nothing urgent right now." Actions call `/inventory/{id}/resolve` (`CONSUMED`/`WASTED`) or `/confirm` and reload. A 401 during any action returns the app to sign-in.
+- **Apple sign-in:** deliberately absent from the Xcode project and native API until Apple Developer enrollment is approved. The session/API structure leaves room to add an Apple ID-token verifier and provider button later.

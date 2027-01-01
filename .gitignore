@@ -27,3 +27,13 @@ notes/
 
 # macOS
 .DS_Store
+
+# iOS / Xcode
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.p8
+*.mobileprovision
+*.cer
+*.xcresult
+ios/DerivedData/
