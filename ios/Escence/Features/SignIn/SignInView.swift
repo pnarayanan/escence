@@ -2,14 +2,23 @@ import SwiftUI
 import UIKit
 
 struct SignInView: View {
+    private enum SigningProvider {
+        case google
+        case apple
+    }
+
     @EnvironmentObject private var session: SessionStore
     let config: AppConfig
 
     @State private var inviteInput = ""
     @State private var termsAccepted = false
     @State private var showInvite = false
-    @State private var isSigningIn = false
+    @State private var signingProvider: SigningProvider?
     @State private var errorMessage: String?
+
+    private var isSigningIn: Bool {
+        signingProvider != nil
+    }
 
     var body: some View {
         ZStack {
@@ -83,7 +92,7 @@ struct SignInView: View {
     private var googleButton: some View {
         Button(action: startGoogleSignIn) {
             HStack(spacing: 12) {
-                if isSigningIn {
+                if signingProvider == .google {
                     ProgressView()
                         .tint(Color(hex: 0x3C4043))
                         .frame(width: 20, height: 20)
@@ -93,7 +102,7 @@ struct SignInView: View {
                         .interpolation(.high)
                         .frame(width: 20, height: 20)
                 }
-                Text(isSigningIn ? "Signing in…" : "Continue with Google")
+                Text(signingProvider == .google ? "Signing in…" : "Continue with Google")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color(hex: 0x3C4043))
             }
@@ -118,7 +127,7 @@ struct SignInView: View {
     private var appleButton: some View {
         Button(action: startAppleSignIn) {
             HStack(spacing: 12) {
-                if isSigningIn {
+                if signingProvider == .apple {
                     ProgressView()
                         .tint(.white)
                         .frame(width: 20, height: 20)
@@ -128,7 +137,7 @@ struct SignInView: View {
                         .foregroundStyle(.white)
                         .frame(width: 20, height: 20)
                 }
-                Text(isSigningIn ? "Signing in…" : "Continue with Apple")
+                Text(signingProvider == .apple ? "Signing in…" : "Continue with Apple")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.white)
             }
@@ -223,28 +232,31 @@ struct SignInView: View {
     }
 
     private var termsText: AttributedString {
-        var text = AttributedString("I agree to the ")
-        text.font = .system(size: 13, weight: .medium)
-        text.foregroundColor = Theme.inkSoft
-
-        var terms = AttributedString("Terms")
-        terms.link = config.termsURL
-        terms.font = .system(size: 13, weight: .semibold)
-        terms.foregroundColor = Theme.accentDark
-        terms.underlineStyle = .single
-        text += terms
-
-        text += AttributedString(" and ")
-
-        var privacy = AttributedString("Privacy Policy")
-        privacy.link = config.privacyURL
-        privacy.font = .system(size: 13, weight: .semibold)
-        privacy.foregroundColor = Theme.accentDark
-        privacy.underlineStyle = .single
-        text += privacy
-
-        text += AttributedString(".")
+        var text = plainTermsSegment("I agree to the ")
+        text += termsLink("Terms", destination: config.termsURL)
+        text += plainTermsSegment(" and ")
+        text += termsLink("Privacy Policy", destination: config.privacyURL)
+        text += plainTermsSegment(".")
         return text
+    }
+
+    private func plainTermsSegment(_ value: String) -> AttributedString {
+        var segment = AttributedString(value)
+        segment.font = .system(size: 13, weight: .medium)
+        segment.foregroundColor = Theme.inkSoft
+        return segment
+    }
+
+    private func termsLink(
+        _ label: String,
+        destination: URL
+    ) -> AttributedString {
+        var link = AttributedString(label)
+        link.link = destination
+        link.font = .system(size: 13, weight: .semibold)
+        link.foregroundColor = Theme.accentDark
+        link.underlineStyle = .single
+        return link
     }
 
     private var footerLinks: some View {
@@ -275,9 +287,9 @@ struct SignInView: View {
             return
         }
 
-        isSigningIn = true
+        signingProvider = .google
         Task { @MainActor in
-            defer { isSigningIn = false }
+            defer { signingProvider = nil }
             do {
                 let google = try await GoogleSignInService.shared.signIn(presenting: presenter)
                 try await session.signInWithGoogle(
@@ -311,9 +323,9 @@ struct SignInView: View {
             return
         }
 
-        isSigningIn = true
+        signingProvider = .apple
         Task { @MainActor in
-            defer { isSigningIn = false }
+            defer { signingProvider = nil }
             do {
                 let apple = try await AppleSignInService.shared.signIn(presenting: presenter)
                 try await session.signInWithApple(
