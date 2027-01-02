@@ -178,13 +178,13 @@ def create_invite(
     household_id: str | None = None,
     ttl_days: int = DEFAULT_INVITE_TTL_DAYS,
 ) -> str:
-    """Create a single-use invite and return its raw token."""
-    if kind not in {"new_household", "join_household"}:
-        raise ValueError("kind must be 'new_household' or 'join_household'")
+    """Create a single-use invite (or reusable App Review invite) and return its token."""
+    if kind not in {"new_household", "join_household", "review"}:
+        raise ValueError("kind must be 'new_household', 'join_household', or 'review'")
     if kind == "join_household" and household_id is None:
         raise ValueError("join_household invites require household_id")
-    if kind == "new_household" and household_id is not None:
-        raise ValueError("new_household invites must not have household_id")
+    if kind in {"new_household", "review"} and household_id is not None:
+        raise ValueError(f"{kind} invites must not have household_id")
 
     token = _new_token()
     expires_at = datetime.now(UTC) + timedelta(days=ttl_days)
@@ -301,10 +301,13 @@ def complete_sign_in(
             invite = _find_valid_invite(conn, invite_token)
             if invite is None:
                 return AuthResult(status="invalid_invite", reason="invite_not_found")
-            if not email_verified:
-                return AuthResult(status="invalid_invite", reason="email_unverified")
-            if not _validate_invite_email(invite["email"], normalized_email):
-                return AuthResult(status="invalid_invite", reason="email_mismatch")
+            if invite["kind"] != "review" or user_id is None:
+                if not email_verified:
+                    return AuthResult(status="invalid_invite", reason="email_unverified")
+                if invite["kind"] != "review" and not _validate_invite_email(
+                    invite["email"], normalized_email
+                ):
+                    return AuthResult(status="invalid_invite", reason="email_mismatch")
 
         if user_id is None and email_verified and normalized_email:
             existing = db.find_user_id_by_email(conn, normalized_email)
@@ -360,7 +363,12 @@ def complete_sign_in(
             )
 
         if invite is not None:
-            if invite["kind"] == "new_household":
+            existing_membership = (
+                _find_membership(conn, user_id) if invite["kind"] == "review" else None
+            )
+            if existing_membership is not None:
+                household_id = str(existing_membership["household_id"])
+            elif invite["kind"] in {"new_household", "review"}:
                 if name and name.strip():
                     first_name = name.strip().split()[0]
                     household_name = f"{first_name}'s household"
@@ -386,10 +394,11 @@ def complete_sign_in(
                     """,
                     (household_id, user_id),
                 )
-            conn.execute(
-                "UPDATE invites SET used_at = now() WHERE id = %s AND used_at IS NULL",
-                (invite["id"],),
-            )
+            if invite["kind"] != "review":
+                conn.execute(
+                    "UPDATE invites SET used_at = now() WHERE id = %s AND used_at IS NULL",
+                    (invite["id"],),
+                )
             if terms_accepted:
                 conn.execute(
                     """

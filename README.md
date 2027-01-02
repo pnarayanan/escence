@@ -139,6 +139,15 @@ uv run python -m escence.admin create-invite \
   --household-id <household-uuid>
 ```
 
+For TestFlight/App Store external review, create an email-unbound, reusable review invite from the Render **escence-web** shell (or locally):
+
+```bash
+python -m escence.admin create-invite --kind review
+# local: uv run python -m escence.admin create-invite --kind review
+```
+
+Review invites are not tied to an email, are not consumed on first use, and default to 30 days (`--ttl-days` overrides). The first verified Google/Apple account that uses the link creates an owner household; signing in again with the same account returns to that household, so reviewers can sign out, delete the account, and retry. Paste the printed link into the TestFlight/App Store review notes.
+
 The **Account** menu shows the signed-in role and the friendly household name
 (no raw internal UUID). Owners can rename the household; new households default
 to a first-name name such as “Priyesh’s household.” Only owners see the invite
