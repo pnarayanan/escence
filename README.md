@@ -19,7 +19,7 @@ Early prototype. The tested path currently includes:
 - Gemini and Elorian Glimpse video adapters
 - Pydantic contracts, Postgres storage with household-scoped row-level security
 - Google OIDC and optional Sign in with Apple, hashed server-side sessions, verified-email account linking, invite-only onboarding, and owner join invites
-- Native iOS app under `ios/` (Slices 1–3 + Cook): Google ID-token sign-in and Keychain bearer sessions; Today with questions, undo, and Used it/Tossed; video scanning with 720p/60-second compression, one-time AI-provider consent, direct R2 upload progress, polling, and interrupted-scan recovery; shared Shopping list; grouped Kitchen list; account deletion; local morning reminder that stays silent when nothing is urgent; and a refreshed leaf app icon
+- Native iOS app under `ios/` (Slices 1–3 + Cook): Google and Apple ID-token sign-in with Keychain bearer sessions; Today with questions, undo, and Used it/Tossed; video scanning with 720p/60-second compression, one-time AI-provider consent, direct R2 upload progress, polling, and interrupted-scan recovery; shared Shopping list; grouped Kitchen list; account deletion; local morning reminder that stays silent when nothing is urgent; and a refreshed leaf app icon
 - **Cook** on both web and iOS: household meal preferences (diet, cuisines, meals, prep time, avoid/allergies), curated recipe ideas grounded in active inventory and ranked toward expiring items, pantry-staple assumptions, and one-tap adding of missing ingredients to the shared Shopping list
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with whole-word shelf-life matching, per-storage estimates (fridge/freezer/pantry/counter), and label-date preservation
@@ -118,7 +118,7 @@ APPLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
 # or APPLE_PRIVATE_KEY_PATH=path/to/AuthKey_XXXXXXXXXX.p8
 ```
 
-The Apple button appears only when all Apple variables are configured. Accounts with the same verified email are linked across Google and Apple sign-in; Apple's Hide My Email relay address will not match an invite sent to a normal email address.
+The web Apple button appears only when all Apple variables are configured. Accounts with the same verified email are linked across Google and Apple sign-in; Apple's Hide My Email relay address will not match an invite sent to a normal email address. Native iOS Apple sign-in verifies identity tokens against Apple's public keys and accepts audience `app.escence.ios` by default (optional `APPLE_IOS_CLIENT_ID` override) plus the configured Services ID; it does not need the p8 private key in the app.
 
 Create the first new-household invite from the operator CLI:
 
@@ -154,9 +154,16 @@ The SwiftUI client lives in `ios/` as its own Xcode project (bundle ID `app.esce
 - **Shopping:** shared household list with add, mark purchased, dismiss, reasons, and system share.
 - **Scan:** record with the camera or choose a video from the library; trim to 60 seconds and export 720p MP4; choose a location and optional note; consent once to sending video (and any audio) to **Google Gemini**; upload directly to the signed R2 URL with progress; poll to completion; show observations, warnings, and failures. A pending scan is stored locally so an upload or processing job survives lost connections or the app being closed, and expired upload links are cleaned up automatically. Daily limits, paused scanning, active-scan conflicts, failed scans, storage errors, and permission denials have explicit messages.
 - **Kitchen:** active inventory grouped by configured location, sorted by expiry, with expandable rows, Still here/Used it/Tossed actions, unidentified items, and recently resolved items.
+- **Sign in:** **Continue with Google** and **Continue with Apple** are both native buttons on the sign-in card. Apple uses `ASAuthorizationController` with a raw app nonce; Apple receives its SHA-256 digest, and the backend verifies signature, issuer, expiry, bundle ID audience, and nonce digest. The name is sent only when Apple provides it on first authorization.
 - **Account:** the header’s icon-only silhouette button pushes a full Account page from the right (tab bar hidden, standard back button). It contains role, timezone, household ID copy, sign out, a local morning reminder toggle/time, and—for owners—an **Invite someone** card that generates a 7-day single-use join link with Copy/Share. A collapsed **Danger zone** holds **Start fresh** (owner: clears inventory, scans, videos, and shopping while keeping household/locations/preferences) and **Delete account**, each with confirmation. The reminder is rescheduled from Today and sends nothing when there are no questions or urgent items. On the web, the Account panel also has the Invite someone section and a collapsed **Danger zone** with Start fresh, Delete account, and Delete household. Web headings are shortened to **Use first / Next up**, **Buy next**, and **In your kitchen**, and a **Cook — From your kitchen** card sits at the same level as Today and Shopping.
 
-The Sign in with Apple capability, invite deep links, push notifications, UI test suite, and App Store/TestFlight setup remain later work. The Apple capability is intentionally not in the Xcode project until Apple Developer enrollment is approved.
+Invite deep links, push notifications, UI test suite, and App Store/TestFlight setup remain later work.
+
+For Sign in with Apple in Apple Developer:
+
+1. Enable **Sign in with Apple** on the explicit App ID `app.escence.ios` and create the **Services ID** `app.escence.web` with return URL `https://app.escence.app/auth/apple/callback`, primary App ID `app.escence.ios`, and domain `app.escence.app`.
+2. Create a Sign in with Apple key (`.p8`), note its Key ID and your Team ID, and set `APPLE_CLIENT_ID=app.escence.web`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, and `APPLE_PRIVATE_KEY` on Render/`.env`. The p8 key is a secret; never commit it.
+3. Native iOS Apple tokens use audience `app.escence.ios` by default (override with `APPLE_IOS_CLIENT_ID` only for a different bundle ID), so no extra key is needed on device. The Xcode target includes the Sign in with Apple entitlement in `ios/Escence/Escence.entitlements`; automatic signing with Team `ESCENCE_DEVELOPMENT_TEAM` registers the capability for the App ID once enabled in the portal.
 
 Backend setup:
 
@@ -239,6 +246,7 @@ Auth endpoints:
 - `GET /auth/providers` — public availability of configured sign-in providers (`google`, `apple`)
 - `GET /auth/callback` — Google OIDC callback; records terms acceptance for invite sign-ups
 - `POST /auth/native/google` — native iOS Google sign-in; verifies a Google ID token (signature, issuer, expiry, allowed audience, nonce), requires an invite plus terms for new/join claims, and returns an Escence bearer token
+- `POST /auth/native/apple` — native iOS Apple sign-in; verifies an Apple identity token (signature, issuer, expiry, bundle/Services ID audience, SHA-256 nonce digest), accepts `name` on first authorization, and returns an Escence bearer token. Returning users can sign in without an `email` claim.
 - `GET /auth/needs-invite` — invite-required page
 - `POST /auth/logout` — revoke the bearer token (JSON response) or cookie session (redirect), and clear the cookie
 - `GET /auth/me` — current user, household, role, timezone, and `scan_mode` (`sync` or `queue`); accepts a session cookie or Bearer token

@@ -153,6 +153,14 @@ struct GoogleSignInRequest: Encodable, Sendable {
     let termsAccepted: Bool
 }
 
+struct NativeAppleSignInRequest: Encodable, Sendable {
+    let identityToken: String
+    let nonce: String
+    let name: String?
+    let inviteToken: String?
+    let termsAccepted: Bool
+}
+
 struct ResolveItemRequest: Encodable, Sendable {
     let status: String
 }

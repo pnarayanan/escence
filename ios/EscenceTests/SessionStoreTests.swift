@@ -3,10 +3,14 @@ import XCTest
 
 private final class FakeAuthAPI: AuthAPI {
     var signInResult: Result<NativeAuthResponse, Error> = .failure(APIError.network())
+    var appleSignInResult: Result<NativeAuthResponse, Error> = .failure(APIError.network())
     var meResult: Result<CurrentContext, Error> = .failure(APIError.network())
     var logoutError: Error?
 
     private(set) var signInCalls: [(idToken: String, nonce: String, inviteToken: String?, terms: Bool)] = []
+    private(set) var appleSignInCalls: [(
+        identityToken: String, nonce: String, name: String?, inviteToken: String?, terms: Bool
+    )] = []
     private(set) var meTokens: [String] = []
     private(set) var logoutTokens: [String] = []
 
@@ -18,6 +22,17 @@ private final class FakeAuthAPI: AuthAPI {
     ) async throws -> NativeAuthResponse {
         signInCalls.append((idToken, nonce, inviteToken, termsAccepted))
         return try signInResult.get()
+    }
+
+    func signInWithApple(
+        identityToken: String,
+        nonce: String,
+        name: String?,
+        inviteToken: String?,
+        termsAccepted: Bool
+    ) async throws -> NativeAuthResponse {
+        appleSignInCalls.append((identityToken, nonce, name, inviteToken, termsAccepted))
+        return try appleSignInResult.get()
     }
 
     func me(token: String) async throws -> CurrentContext {
@@ -164,6 +179,31 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(session.token, "fresh-token")
         XCTAssertEqual(session.phase, .signedIn(context))
         XCTAssertTrue(api.logoutTokens.isEmpty)
+    }
+
+    func testAppleSignInStoresBearerAndSetsContext() async throws {
+        let api = FakeAuthAPI()
+        api.appleSignInResult = .success(authResponse())
+        let store = FakeTokenStore()
+        let session = SessionStore(api: api, tokenStore: store)
+
+        try await session.signInWithApple(
+            identityToken: "apple-identity-token",
+            nonce: "raw-nonce-value",
+            name: "Apple User",
+            inviteToken: "invite-value",
+            termsAccepted: true
+        )
+
+        XCTAssertEqual(api.appleSignInCalls.count, 1)
+        XCTAssertEqual(api.appleSignInCalls.first?.identityToken, "apple-identity-token")
+        XCTAssertEqual(api.appleSignInCalls.first?.nonce, "raw-nonce-value")
+        XCTAssertEqual(api.appleSignInCalls.first?.name, "Apple User")
+        XCTAssertEqual(api.appleSignInCalls.first?.inviteToken, "invite-value")
+        XCTAssertEqual(api.appleSignInCalls.first?.terms, true)
+        XCTAssertEqual(store.token, "fresh-token")
+        XCTAssertEqual(session.token, "fresh-token")
+        XCTAssertEqual(session.phase, .signedIn(context))
     }
 
     func testKeychainFailureRevokesServerSessionAndThrows() async {

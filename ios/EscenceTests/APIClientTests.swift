@@ -78,6 +78,33 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(response.householdId, "00000000-0000-0000-0000-000000000002")
     }
 
+    func testSignInWithApplePostsIdentityTokenAndName() async throws {
+        let responseData = try TestFixtures.data("native_auth")
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://api.escence.test/auth/native/apple")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            let body = try XCTUnwrap(Self.bodyData(of: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertEqual(json["identity_token"] as? String, "apple-identity-token")
+            XCTAssertEqual(json["nonce"] as? String, "raw-apple-nonce")
+            XCTAssertEqual(json["name"] as? String, "Apple User")
+            XCTAssertEqual(json["invite_token"] as? String, "invite-abc")
+            XCTAssertEqual(json["terms_accepted"] as? Bool, true)
+            return (Self.ok(request, data: responseData), responseData)
+        }
+
+        let response = try await client.signInWithApple(
+            identityToken: "apple-identity-token",
+            nonce: "raw-apple-nonce",
+            name: "Apple User",
+            inviteToken: "invite-abc",
+            termsAccepted: true
+        )
+        XCTAssertEqual(response.token, "native-test-token")
+        XCTAssertEqual(response.scanMode, "queue")
+    }
+
     func testMeSendsBearerTokenAndDecodesContext() async throws {
         let responseData = try TestFixtures.data("me")
         MockURLProtocol.handler = { request in

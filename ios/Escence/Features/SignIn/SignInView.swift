@@ -56,7 +56,10 @@ struct SignInView: View {
             googleButton
                 .padding(.top, 20)
 
-            Text("Escence is invite-only. Use the Google account that received your invite.")
+            appleButton
+                .padding(.top, 10)
+
+            Text("Escence is invite-only. Use the Google or Apple account that received your invite.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -110,6 +113,36 @@ struct SignInView: View {
         .disabled(isSigningIn)
         .opacity(isSigningIn ? 0.72 : 1)
         .accessibilityLabel("Continue with Google")
+    }
+
+    private var appleButton: some View {
+        Button(action: startAppleSignIn) {
+            HStack(spacing: 12) {
+                if isSigningIn {
+                    ProgressView()
+                        .tint(.white)
+                        .frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: "apple.logo")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                }
+                Text(isSigningIn ? "Signing in…" : "Continue with Apple")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.black)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isSigningIn)
+        .opacity(isSigningIn ? 0.72 : 1)
+        .accessibilityLabel("Continue with Apple")
     }
 
     private var inviteToggle: some View {
@@ -234,18 +267,8 @@ struct SignInView: View {
     private func startGoogleSignIn() {
         guard !isSigningIn else { return }
         errorMessage = nil
-
-        let inviteToken = inviteTokenFromInput()
-        if showInvite, !inviteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard inviteToken != nil else {
-                errorMessage = "That invite link doesn’t look right. Paste the full link from your email."
-                return
-            }
-            guard termsAccepted else {
-                errorMessage = "Please agree to the Terms and Privacy Policy to continue."
-                return
-            }
-        }
+        let invite = validatedInviteForSignIn()
+        guard invite.valid else { return }
 
         guard let presenter = topViewController() else {
             errorMessage = "Couldn’t open Google Sign-In. Please try again."
@@ -260,8 +283,8 @@ struct SignInView: View {
                 try await session.signInWithGoogle(
                     idToken: google.idToken,
                     nonce: google.nonce,
-                    inviteToken: inviteToken,
-                    termsAccepted: termsAccepted && inviteToken != nil
+                    inviteToken: invite.token,
+                    termsAccepted: termsAccepted && invite.token != nil
                 )
             } catch let error as GoogleSignInError {
                 handle(googleError: error)
@@ -277,8 +300,59 @@ struct SignInView: View {
         }
     }
 
-    private func inviteTokenFromInput() -> String? {
-        InviteTokenParser.extract(from: inviteInput)
+    private func startAppleSignIn() {
+        guard !isSigningIn else { return }
+        errorMessage = nil
+        let invite = validatedInviteForSignIn()
+        guard invite.valid else { return }
+
+        guard let presenter = topViewController() else {
+            errorMessage = "Couldn’t open Apple Sign-In. Please try again."
+            return
+        }
+
+        isSigningIn = true
+        Task { @MainActor in
+            defer { isSigningIn = false }
+            do {
+                let apple = try await AppleSignInService.shared.signIn(presenting: presenter)
+                try await session.signInWithApple(
+                    identityToken: apple.identityToken,
+                    nonce: apple.rawNonce,
+                    name: apple.name,
+                    inviteToken: invite.token,
+                    termsAccepted: termsAccepted && invite.token != nil
+                )
+            } catch let error as AppleSignInError {
+                switch error {
+                case .canceled:
+                    return
+                case .missingIdentityToken, .failed:
+                    errorMessage = error.localizedDescription
+                }
+            } catch let error as APIError {
+                handle(apiError: error)
+            } catch is CancellationError {
+                return
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func validatedInviteForSignIn() -> (valid: Bool, token: String?) {
+        let inviteToken = InviteTokenParser.extract(from: inviteInput)
+        if showInvite, !inviteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard inviteToken != nil else {
+                errorMessage = "That invite link doesn’t look right. Paste the full link from your email."
+                return (false, nil)
+            }
+            guard termsAccepted else {
+                errorMessage = "Please agree to the Terms and Privacy Policy to continue."
+                return (false, nil)
+            }
+        }
+        return (true, inviteToken)
     }
 
     private func handle(googleError error: GoogleSignInError) {
@@ -301,7 +375,7 @@ struct SignInView: View {
             withAnimation(.easeInOut(duration: 0.2)) {
                 showInvite = true
             }
-            errorMessage = "That invite isn’t valid, has expired, or doesn’t match this Google account."
+            errorMessage = "That invite isn’t valid, has expired, or doesn’t match this sign-in account."
         case "terms_required":
             withAnimation(.easeInOut(duration: 0.2)) {
                 showInvite = true
@@ -309,8 +383,10 @@ struct SignInView: View {
             errorMessage = "Please agree to the Terms and Privacy Policy to continue."
         case "invalid_google_token":
             errorMessage = "Google sign-in couldn’t be verified. Please try again."
+        case "invalid_apple_token":
+            errorMessage = "Apple sign-in couldn’t be verified. Please try again."
         case "email_unverified":
-            errorMessage = "Use a Google account with a verified email address."
+            errorMessage = "Use an account with a verified email address."
         default:
             errorMessage = error.message
         }

@@ -25,6 +25,7 @@ targets:
       - path: Escence
         excludes:
           - Info.plist
+          - Escence.entitlements
     configFiles:
       Debug: Config/Local.xcconfig
       Release: Config/Local.xcconfig
@@ -35,6 +36,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.escence.ios
         INFOPLIST_FILE: Escence/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Escence/Escence.entitlements
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.0"

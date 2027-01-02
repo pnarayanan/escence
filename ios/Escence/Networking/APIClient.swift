@@ -7,6 +7,13 @@ protocol AuthAPI {
         inviteToken: String?,
         termsAccepted: Bool
     ) async throws -> NativeAuthResponse
+    func signInWithApple(
+        identityToken: String,
+        nonce: String,
+        name: String?,
+        inviteToken: String?,
+        termsAccepted: Bool
+    ) async throws -> NativeAuthResponse
     func me(token: String) async throws -> CurrentContext
     func logout(token: String) async throws
 }
@@ -119,6 +126,27 @@ final class APIClient: AuthAPI, TodayAPI, ScanAPI, ShoppingAPI, AccountAPI, Meal
         )
         return try await send(
             path: "auth/native/google",
+            method: "POST",
+            body: try encoder.encode(body)
+        )
+    }
+
+    func signInWithApple(
+        identityToken: String,
+        nonce: String,
+        name: String?,
+        inviteToken: String?,
+        termsAccepted: Bool
+    ) async throws -> NativeAuthResponse {
+        let body = NativeAppleSignInRequest(
+            identityToken: identityToken,
+            nonce: nonce,
+            name: name,
+            inviteToken: inviteToken,
+            termsAccepted: termsAccepted
+        )
+        return try await send(
+            path: "auth/native/apple",
             method: "POST",
             body: try encoder.encode(body)
         )

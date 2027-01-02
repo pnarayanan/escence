@@ -54,6 +54,28 @@ final class SessionStore: ObservableObject {
             inviteToken: inviteToken,
             termsAccepted: termsAccepted
         )
+        try await completeSignIn(response)
+    }
+
+    /// Exchange a verified Apple identity token for an Escence bearer session.
+    func signInWithApple(
+        identityToken: String,
+        nonce: String,
+        name: String?,
+        inviteToken: String?,
+        termsAccepted: Bool
+    ) async throws {
+        let response = try await api.signInWithApple(
+            identityToken: identityToken,
+            nonce: nonce,
+            name: name,
+            inviteToken: inviteToken,
+            termsAccepted: termsAccepted
+        )
+        try await completeSignIn(response)
+    }
+
+    private func completeSignIn(_ response: NativeAuthResponse) async throws {
         do {
             try tokenStore.save(response.token)
         } catch {
