@@ -777,6 +777,39 @@ def delete_household(
         conn.close()
 
 
+def clear_household_data(
+    household_id: str,
+    *,
+    storage: ObjectStorage | None = None,
+    config_path: str | Path | None = None,
+) -> None:
+    """Clear inventory, scans, videos, usage logs, jobs, and shopping list.
+
+    The household, memberships, locations, pending invites, and meal preferences
+    are preserved. Active scans must finish before the kitchen can be cleared.
+    """
+    cfg = _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            scans = db.list_scans(conn, household_id)
+        if any(
+            scan.status
+            in (
+                ScanStatus.AWAITING_UPLOAD,
+                ScanStatus.QUEUED,
+                ScanStatus.PROCESSING,
+            )
+            for scan in scans
+        ):
+            raise ActiveScanError("Wait for the active scan to finish before clearing")
+        _delete_scan_files(scans, cfg, storage)
+        with db.household_transaction(conn, household_id):
+            db.clear_household_data(conn, household_id)
+    finally:
+        conn.close()
+
+
 def delete_account(
     user_id: str,
     *,

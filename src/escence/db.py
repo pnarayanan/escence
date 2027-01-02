@@ -731,6 +731,27 @@ def delete_household(
     return cursor.rowcount == 1
 
 
+def clear_household_data(
+    conn: psycopg.Connection,
+    household_id: str,
+) -> None:
+    """Clear kitchen data while keeping the household, locations, invites, and preferences."""
+    household_uuid = UUID(str(household_id))
+    conn.execute(
+        "UPDATE items SET last_seen_scan_id = NULL WHERE household_id = %s",
+        (household_uuid,),
+    )
+    conn.execute("DELETE FROM item_events WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM usage_log WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM jobs WHERE household_id = %s", (household_uuid,))
+    conn.execute(
+        "DELETE FROM shopping_list_items WHERE household_id = %s",
+        (household_uuid,),
+    )
+    conn.execute("DELETE FROM items WHERE household_id = %s", (household_uuid,))
+    conn.execute("DELETE FROM scans WHERE household_id = %s", (household_uuid,))
+
+
 def find_user_id_by_email(
     conn: psycopg.Connection,
     email: str,

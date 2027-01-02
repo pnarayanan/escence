@@ -1212,6 +1212,39 @@ def create_app() -> FastAPI:
             raise _api_error(422, "invalid_timezone", str(exc)) from None
         return HouseholdTimezoneResponse(timezone=timezone)
 
+    @app.delete("/households/{household_id}/data", status_code=204)
+    def clear_household_kitchen(
+        household_id: str,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> Response:
+        if household_id != context.household_id:
+            raise _api_error(404, "household_not_found", "Household not found")
+        if context.role != "owner":
+            raise _api_error(403, "forbidden", "Only household owners can clear the kitchen")
+        cfg = load_config()
+        object_storage = None
+        if cfg.storage.backend == "r2":
+            object_storage = _storage_for(cfg)
+        try:
+            service.clear_household_data(
+                context.household_id,
+                storage=object_storage,
+            )
+        except service.ActiveScanError:
+            raise _api_error(
+                409,
+                "scan_in_progress",
+                "Wait for the active scan to finish before clearing",
+            ) from None
+        except storage.StorageError:
+            logger.exception("Could not clear household artifacts")
+            raise _api_error(
+                503,
+                "storage_unavailable",
+                "Scan storage is unavailable",
+            ) from None
+        return Response(status_code=204)
+
     @app.delete("/households/{household_id}", status_code=204)
     def delete_household(
         household_id: str,

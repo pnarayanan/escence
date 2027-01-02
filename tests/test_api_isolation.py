@@ -54,6 +54,7 @@ EXPECTED_ROUTES = {
     ("GET", "/usage"),
     ("POST", "/households/{household_id}/invites"),
     ("PATCH", "/households/{household_id}/timezone"),
+    ("DELETE", "/households/{household_id}/data"),
     ("DELETE", "/households/{household_id}"),
 }
 
