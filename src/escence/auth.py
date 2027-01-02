@@ -136,7 +136,7 @@ def get_session_context(
         conn.execute("SELECT set_config('app.household_id', '', true)")
         membership = conn.execute(
             """
-            SELECT m.household_id, m.role, h.timezone
+            SELECT m.household_id, m.role, h.timezone, h.name
             FROM memberships m
             JOIN households h ON h.id = m.household_id
             WHERE m.user_id = %s
@@ -152,6 +152,7 @@ def get_session_context(
         user_id=user_id,
         role=membership["role"],
         timezone=str(membership["timezone"] or "UTC"),
+        household_name=str(membership["name"] or "Household"),
     )
 
 
@@ -361,7 +362,8 @@ def complete_sign_in(
         if invite is not None:
             if invite["kind"] == "new_household":
                 if name and name.strip():
-                    household_name = f"{name.strip()}'s household"
+                    first_name = name.strip().split()[0]
+                    household_name = f"{first_name}'s household"
                 else:
                     household_name = "Household"
                 household_id = _create_household_for_user(

@@ -30,6 +30,8 @@ from escence import __version__, apple_auth, auth, db, google_auth, service, sto
 from escence.adapters.registry import resolve_tier_config
 from escence.api.models import (
     CurrentContextResponse,
+    HouseholdNameRequest,
+    HouseholdNameResponse,
     HouseholdTimezoneRequest,
     HouseholdTimezoneResponse,
     InviteRequest,
@@ -167,6 +169,7 @@ def _complete_native_sign_in(
         token=result.session_token,
         user_id=context.user_id,
         household_id=context.household_id,
+        household_name=context.household_name,
         role=context.role,
         timezone=context.timezone,
         scan_mode="queue" if cfg.storage.backend == "r2" else "sync",
@@ -761,6 +764,7 @@ def create_app() -> FastAPI:
         return CurrentContextResponse(
             user_id=context.user_id,
             household_id=context.household_id,
+            household_name=context.household_name,
             role=context.role,
             timezone=context.timezone,
             scan_mode="queue" if cfg.storage.backend == "r2" else "sync",
@@ -1247,6 +1251,28 @@ def create_app() -> FastAPI:
             scan_id=scan_id,
             household_id=context.household_id,
         )
+
+    @app.patch(
+        "/households/{household_id}/name",
+        response_model=HouseholdNameResponse,
+    )
+    def update_household_name(
+        household_id: str,
+        body: HouseholdNameRequest,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> HouseholdNameResponse:
+        if household_id != context.household_id:
+            raise _api_error(404, "household_not_found", "Household not found")
+        if context.role != "owner":
+            raise _api_error(403, "forbidden", "Only household owners can rename the household")
+        try:
+            name = service.update_household_name(
+                body.name,
+                household_id=context.household_id,
+            )
+        except ValueError as exc:
+            raise _api_error(422, "invalid_household_name", str(exc)) from None
+        return HouseholdNameResponse(name=name)
 
     @app.patch(
         "/households/{household_id}/timezone",

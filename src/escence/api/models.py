@@ -96,6 +96,7 @@ class CurrentContextResponse(BaseModel):
 
     user_id: str
     household_id: str
+    household_name: str = "Household"
     role: str | None = None
     timezone: str = "UTC"
     scan_mode: str = "sync"
@@ -113,6 +114,18 @@ class LocationResponse(BaseModel):
 
     name: str
     kind: StorageKind = StorageKind.PANTRY
+
+
+class HouseholdNameRequest(BaseModel):
+    """Rename the current household."""
+
+    name: str = Field(..., min_length=1, max_length=60)
+
+
+class HouseholdNameResponse(BaseModel):
+    """Current household display name."""
+
+    name: str
 
 
 class HouseholdTimezoneRequest(BaseModel):
@@ -166,6 +179,7 @@ class NativeAuthResponse(BaseModel):
     token_type: str = "bearer"
     user_id: str
     household_id: str
+    household_name: str = "Household"
     role: str | None = None
     timezone: str = "UTC"
     scan_mode: str = "sync"

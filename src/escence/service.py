@@ -188,6 +188,28 @@ def get_household_timezone(
         conn.close()
 
 
+def update_household_name(
+    name: str,
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> str:
+    """Set a friendly household display name."""
+    cleaned = " ".join(name.split())
+    if not cleaned:
+        raise ValueError("Household name is required")
+    if len(cleaned) > 60:
+        raise ValueError("Household name is too long")
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            db.update_household_name(conn, household_id, cleaned)
+            return cleaned
+    finally:
+        conn.close()
+
+
 def update_household_timezone(
     timezone: str,
     *,

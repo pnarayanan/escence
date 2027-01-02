@@ -135,6 +135,7 @@ def test_native_google_signin_returns_bearer_token_and_respects_csrf_rules(
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["role"] == "owner"
+    assert body["household_name"] == "Native's household"
     assert body["token"]
     token = body["token"]
     assert "token_hash" not in body

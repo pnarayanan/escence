@@ -179,6 +179,23 @@ def get_household_timezone(conn: psycopg.Connection, household_id: str) -> str:
     return str(row["timezone"]) if row else "UTC"
 
 
+def update_household_name(
+    conn: psycopg.Connection,
+    household_id: str,
+    name: str,
+) -> bool:
+    """Update the household's display name."""
+    cursor = conn.execute(
+        """
+        UPDATE households
+        SET name = %s
+        WHERE id = %s
+        """,
+        (name, UUID(str(household_id))),
+    )
+    return cursor.rowcount == 1
+
+
 def update_household_timezone(
     conn: psycopg.Connection,
     household_id: str,

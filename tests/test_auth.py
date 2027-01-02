@@ -67,6 +67,7 @@ def test_new_household_invite_creates_household_and_session(
     assert context.household_id == result.household_id
     assert context.user_id == result.user_id
     assert context.role == "owner"
+    assert context.household_name == "New's household"
 
     locations = admin_conn.execute(
         "SELECT count(*) AS count FROM locations WHERE household_id = %s",
@@ -210,8 +211,7 @@ def test_sign_in_without_invite_or_membership_creates_nothing(
     assert result.session_token is None
     assert admin_conn.execute("SELECT count(*) AS count FROM users").fetchone() == before_users
     assert (
-        admin_conn.execute("SELECT count(*) AS count FROM sessions").fetchone()
-        == before_sessions
+        admin_conn.execute("SELECT count(*) AS count FROM sessions").fetchone() == before_sessions
     )
 
 
