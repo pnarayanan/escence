@@ -9,8 +9,10 @@ struct AccountView: View {
     let termsURL: URL
     let onSignOut: () -> Void
     let onAccountDeleted: @MainActor () -> Void
+    let onHouseholdRenamed: (String) -> Void
 
-    @State private var copiedHouseholdID = false
+    @State private var householdName = ""
+    @State private var isSavingHouseholdName = false
     @State private var showDeleteConfirmation = false
     @State private var showClearConfirmation = false
     @State private var showDangerZone = false
@@ -63,6 +65,7 @@ struct AccountView: View {
         .escenceStatusBarScheme(.light)
         .tint(Theme.forest)
         .onAppear {
+            syncHouseholdName()
             syncReminderState()
         }
         .alert("Delete your account?", isPresented: $showDeleteConfirmation) {
@@ -104,23 +107,39 @@ struct AccountView: View {
                 infoRow(label: "Timezone", value: context.timezone)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Household ID")
+                    Text("Household name")
                         .font(.system(size: 11, weight: .heavy))
                         .tracking(0.9)
                         .textCase(.uppercase)
                         .foregroundStyle(Theme.muted)
-                    HStack(alignment: .center, spacing: 8) {
-                        Text(context.householdId)
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(Theme.inkSoft)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 6)
-                        Button(copiedHouseholdID ? "Copied" : "Copy") {
-                            UIPasteboard.general.string = context.householdId
-                            copiedHouseholdID = true
+                    if isOwner {
+                        HStack(alignment: .center, spacing: 8) {
+                            TextField("Our kitchen", text: $householdName)
+                                .textInputAutocapitalization(.words)
+                                .autocorrectionDisabled()
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.ink)
+                                .padding(.horizontal, 10)
+                                .frame(height: 38)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .fill(.white)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .stroke(Theme.lineStrong, lineWidth: 1)
+                                )
+                                .disabled(isSavingHouseholdName)
+                            Button(isSavingHouseholdName ? "Saving…" : "Save") {
+                                Task { await saveHouseholdName() }
+                            }
+                            .buttonStyle(PillButtonStyle(kind: .ghost))
+                            .disabled(isSavingHouseholdName)
                         }
-                        .buttonStyle(PillButtonStyle(kind: .ghost))
+                    } else {
+                        Text(context.householdName)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.ink)
                     }
                 }
                 .padding(12)
@@ -154,11 +173,12 @@ struct AccountView: View {
     private var inviteCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Eyebrow(text: "Household")
-            Text("Invite someone")
+            Text("Invite someone to this household")
                 .font(Theme.serifTitle)
                 .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 5)
-            Text("Generate a single-use invite link for the Google account you want to add. Invites expire after 7 days.")
+            Text("Generate a single-use invite link for the Google or Apple account you want to add. Invites expire after 7 days.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -453,6 +473,39 @@ struct AccountView: View {
                 }
             }
         )
+    }
+
+    private func syncHouseholdName() {
+        householdName = context.householdName
+    }
+
+    private func saveHouseholdName() async {
+        let name = householdName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            errorMessage = "Enter a household name."
+            return
+        }
+        guard !isSavingHouseholdName else { return }
+        isSavingHouseholdName = true
+        errorMessage = nil
+        statusMessage = nil
+        defer { isSavingHouseholdName = false }
+        do {
+            let updated = try await api.updateHouseholdName(
+                token: token,
+                householdID: context.householdId,
+                name: name
+            )
+            householdName = updated.name
+            onHouseholdRenamed(updated.name)
+            statusMessage = "Household name saved."
+        } catch is CancellationError {
+            return
+        } catch let error as APIError where error.isUnauthorized {
+            onAccountDeleted()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func syncReminderState() {

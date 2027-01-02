@@ -317,10 +317,15 @@ h3 {
   font-size: 0.72rem;
 }
 
-.timezone-block input {
+.timezone-block input,
+.household-name-block input {
   min-width: 0;
   padding: 0.38rem 0.5rem;
   font-size: 0.74rem;
+}
+
+.account-menu-panel .status {
+  margin-top: 0;
 }
 
 .location-add-row select {

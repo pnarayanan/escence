@@ -19,7 +19,8 @@ struct RootView: View {
                     config: config,
                     token: session.token ?? "",
                     onSignOut: signOut,
-                    onUnauthorized: sessionEnded
+                    onUnauthorized: sessionEnded,
+                    onHouseholdRenamed: { session.updateHouseholdName($0) }
                 )
                 .id(context.userId)
             case .unavailable(let message):

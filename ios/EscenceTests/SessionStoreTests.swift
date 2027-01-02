@@ -75,6 +75,7 @@ final class SessionStoreTests: XCTestCase {
     private let context = CurrentContext(
         userId: "user-1",
         householdId: "house-1",
+        householdName: "Test household",
         role: "owner",
         timezone: "UTC",
         scanMode: "queue"
@@ -86,6 +87,7 @@ final class SessionStoreTests: XCTestCase {
             tokenType: "bearer",
             userId: "user-1",
             householdId: "house-1",
+            householdName: "Test household",
             role: "owner",
             timezone: "UTC",
             scanMode: "queue",
@@ -230,6 +232,25 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(api.logoutTokens, ["fresh-token"])
         XCTAssertNil(store.token)
         XCTAssertNil(session.token)
+    }
+
+    func testUpdateHouseholdNameKeepsSignedInContext() async {
+        let api = FakeAuthAPI()
+        api.meResult = .success(context)
+        let store = FakeTokenStore()
+        store.token = "stored-token"
+        let session = SessionStore(api: api, tokenStore: store)
+        await session.restore()
+
+        session.updateHouseholdName("Priyesh's kitchen")
+
+        guard case .signedIn(let updated) = session.phase else {
+            return XCTFail("Expected signed-in phase")
+        }
+        XCTAssertEqual(updated.householdName, "Priyesh's kitchen")
+        XCTAssertEqual(updated.householdId, "house-1")
+        XCTAssertEqual(updated.userId, "user-1")
+        XCTAssertEqual(session.token, "stored-token")
     }
 
     func testSignOutRevokesTokenAndClearsKeychainEvenIfNetworkFails() async {

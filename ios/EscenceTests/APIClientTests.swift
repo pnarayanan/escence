@@ -412,6 +412,12 @@ final class APIClientTests: XCTestCase {
                 let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
                 XCTAssertEqual(json["email"] as? String, "friend@example.com")
                 return (Self.ok(request, data: inviteData), inviteData)
+            case ("PATCH", "/households/house-1/name"):
+                let body = try XCTUnwrap(Self.bodyData(of: request))
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                XCTAssertEqual(json["name"] as? String, "Our kitchen")
+                let renamed = Data("{\"name\":\"Our kitchen\"}".utf8)
+                return (Self.ok(request, data: renamed), renamed)
             case ("DELETE", "/households/house-1/data"):
                 clearCalled = true
                 return (Self.ok(request, data: Data(), statusCode: 204), Data())
@@ -429,6 +435,12 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(invite.email, "friend@example.com")
         XCTAssertEqual(invite.inviteUrl, "https://app.escence.app/auth/login?invite=abc")
         XCTAssertEqual(invite.expiresInDays, 7)
+        let renamed = try await client.updateHouseholdName(
+            token: "bearer-token",
+            householdID: "house-1",
+            name: "Our kitchen"
+        )
+        XCTAssertEqual(renamed.name, "Our kitchen")
         try await client.clearHouseholdData(token: "bearer-token", householdID: "house-1")
         XCTAssertTrue(clearCalled)
     }

@@ -21,11 +21,12 @@
               <summary>Account</summary>
               <div class="account-menu-panel">
                 <span id="auth-identity" class="auth-identity"></span>
-                <div class="household-id-block">
-                  <span class="household-id-label">Household ID</span>
-                  <code id="household-id" class="household-id"></code>
-                  <button type="button" id="copy-household-id" class="ghost small">Copy</button>
+                <div class="household-id-block household-name-block">
+                  <label class="household-id-label" for="household-name-input">Household name</label>
+                  <input id="household-name-input" type="text" maxlength="60" autocomplete="off" placeholder="Our kitchen">
+                  <button type="button" id="save-household-name-button" class="ghost small">Save</button>
                 </div>
+                <div id="household-name-status" class="status" role="status" aria-live="polite"></div>
                 <div class="household-id-block timezone-block">
                   <label class="household-id-label" for="timezone-input">Household timezone</label>
                   <input id="timezone-input" type="text" autocomplete="off" placeholder="America/Los_Angeles">
@@ -71,10 +72,10 @@
                   </div>
                 </details>
                 <details id="invite-section" class="account-panel-section" hidden>
-                  <summary>Invite someone</summary>
+                  <summary>Invite someone to this household</summary>
                   <div class="account-panel-body">
                     <p class="muted invite-copy">
-                      Generate a single-use invite for the email address they use to sign in with Google.
+                      Generate a single-use invite for the email address they use to sign in with Google or Apple.
                       Invites expire after 7 days.
                     </p>
                     <form id="invite-form" class="invite-form">

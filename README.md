@@ -139,9 +139,12 @@ uv run python -m escence.admin create-invite \
   --household-id <household-uuid>
 ```
 
-The **Account** menu shows the signed-in role and full household ID with a
-copy button. Only owners see the invite generator; members cannot create
-invites.
+The **Account** menu shows the signed-in role and the friendly household name
+(no raw internal UUID). Owners can rename the household; new households default
+to a first-name name such as “Priyesh’s household.” Only owners see the invite
+generator (“Invite someone to this household”); members cannot create invites.
+Multiple households per account are intentionally postponed; sign-in currently
+resolves the first membership.
 
 The CLI scan command continues to use the seeded local household for local development. The API/web UI require a valid session cookie for all data endpoints, and state-changing requests require a matching `Origin` header. In production (`ESCENCE_ENV=production`), `/docs` and `/openapi.json` are disabled and session cookies are HTTPS-only.
 
@@ -155,7 +158,7 @@ The SwiftUI client lives in `ios/` as its own Xcode project (bundle ID `app.esce
 - **Scan:** record with the camera or choose a video from the library; trim to 60 seconds and export 720p MP4; choose a location and optional note; consent once to sending video (and any audio) to **Google Gemini**; upload directly to the signed R2 URL with progress; poll to completion; show observations, warnings, and failures. A pending scan is stored locally so an upload or processing job survives lost connections or the app being closed, and expired upload links are cleaned up automatically. Daily limits, paused scanning, active-scan conflicts, failed scans, storage errors, and permission denials have explicit messages.
 - **Kitchen:** active inventory grouped by configured location, sorted by expiry, with expandable rows, Still here/Used it/Tossed actions, unidentified items, and recently resolved items.
 - **Sign in:** **Continue with Google** and **Continue with Apple** are both native buttons on the sign-in card. Apple uses `ASAuthorizationController` with a raw app nonce; Apple receives its SHA-256 digest, and the backend verifies signature, issuer, expiry, bundle ID audience, and nonce digest. The name is sent only when Apple provides it on first authorization.
-- **Account:** the header’s icon-only silhouette button pushes a full Account page from the right (tab bar hidden, standard back button). It contains role, timezone, household ID copy, sign out, a local morning reminder toggle/time, and—for owners—an **Invite someone** card that generates a 7-day single-use join link with Copy/Share. A collapsed **Danger zone** holds **Start fresh** (owner: clears inventory, scans, videos, and shopping while keeping household/locations/preferences) and **Delete account**, each with confirmation. The reminder is rescheduled from Today and sends nothing when there are no questions or urgent items. On the web, the Account panel also has the Invite someone section and a collapsed **Danger zone** with Start fresh, Delete account, and Delete household. Web headings are shortened to **Use first / Next up**, **Buy next**, and **In your kitchen**, and a **Cook — From your kitchen** card sits at the same level as Today and Shopping.
+- **Account:** the header’s icon-only silhouette button pushes a full Account page from the right (tab bar hidden, standard back button). It contains role, timezone, an editable household name for owners (read-only for members; the internal UUID is no longer shown), sign out, a local morning reminder toggle/time, and—for owners—an **Invite someone to this household** card that generates a 7-day single-use join link with Copy/Share. A collapsed **Danger zone** holds **Start fresh** (owner: clears inventory, scans, videos, and shopping while keeping household/locations/preferences) and **Delete account**, each with confirmation. The reminder is rescheduled from Today and sends nothing when there are no questions or urgent items. On the web, the Account panel has the same household-name editing, **Invite someone to this household** section, and a collapsed **Danger zone** with Start fresh, Delete account, and Delete household. Web headings are shortened to **Use first / Next up**, **Buy next**, and **In your kitchen**, and a **Cook — From your kitchen** card sits at the same level as Today and Shopping.
 
 Invite deep links, push notifications, UI test suite, and App Store/TestFlight setup remain later work.
 
@@ -230,7 +233,7 @@ uv run python -m escence.api
 The web UI opens on **Today** with up to five things to use first, pending questions
 and undo prompts for automatic changes, followed by a shared **Shopping list**,
 a compact **Scan** action, and **Kitchen** inventory grouped by location and sorted
-by use-by date. Invites, household ID, timezone, and scan history live under
+by use-by date. Invites, household name, timezone, and scan history live under
 **Account**. Inventory allows per-item `Still here`, `Consumed`, `Wasted`, and undo
 of automatic scan resolutions; unidentified items are collapsed and excluded from
 reminders and shopping suggestions. Signed-out visitors see a sign-in prompt; the
@@ -276,6 +279,7 @@ Authenticated data endpoints:
 - `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date; adds automatic shopping suggestions unless leftovers/unidentified
 - `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses; also undoes an automatic scan resolution
 - `GET /usage` — usage telemetry, optional `?scan_id=...`
+- `PATCH /households/{household_id}/name` — owner renames the household (1–60 characters, whitespace normalized)
 - `POST /households/{household_id}/invites` — owner creates a join-household invite
 - `DELETE /scans/{scan_id}` — delete a completed/failed scan and its stored artifacts; inventory stays
 - `DELETE /households/{household_id}/data` — owner clears inventory, scans, videos, usage logs, jobs, and shopping list while keeping the household, locations, invites, and meal preferences; active scans must finish first

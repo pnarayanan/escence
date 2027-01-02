@@ -98,6 +98,21 @@ final class SessionStore: ObservableObject {
         phase = .signedOut
     }
 
+    /// Keep the signed-in context in sync after the household is renamed.
+    func updateHouseholdName(_ name: String) {
+        guard case .signedIn(let context) = phase else { return }
+        phase = .signedIn(
+            CurrentContext(
+                userId: context.userId,
+                householdId: context.householdId,
+                householdName: name,
+                role: context.role,
+                timezone: context.timezone,
+                scanMode: context.scanMode
+            )
+        )
+    }
+
     /// Called when an authenticated request returns 401 (expired or revoked token).
     func handleUnauthorized() {
         clearStoredToken()

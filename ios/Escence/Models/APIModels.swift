@@ -119,6 +119,7 @@ struct Digest: Decodable, Equatable, Sendable {
 struct CurrentContext: Decodable, Equatable, Sendable {
     let userId: String
     let householdId: String
+    let householdName: String
     let role: String?
     let timezone: String
     let scanMode: String
@@ -130,6 +131,7 @@ struct NativeAuthResponse: Decodable, Equatable, Sendable {
     let tokenType: String
     let userId: String
     let householdId: String
+    let householdName: String
     let role: String?
     let timezone: String
     let scanMode: String
@@ -139,6 +141,7 @@ struct NativeAuthResponse: Decodable, Equatable, Sendable {
         CurrentContext(
             userId: userId,
             householdId: householdId,
+            householdName: householdName,
             role: role,
             timezone: timezone,
             scanMode: scanMode
@@ -269,6 +272,14 @@ struct ShoppingItemCreateRequest: Encodable, Sendable {
 
 struct ShoppingItemUpdateRequest: Encodable, Sendable {
     let status: String
+}
+
+struct HouseholdNameRequest: Encodable, Sendable {
+    let name: String
+}
+
+struct HouseholdNameResponse: Decodable, Equatable, Sendable {
+    let name: String
 }
 
 struct InviteRequest: Encodable, Sendable {

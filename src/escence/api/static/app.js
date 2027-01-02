@@ -1,7 +1,8 @@
 const authUser = document.getElementById("auth-user");
 const authIdentity = document.getElementById("auth-identity");
-const householdIdEl = document.getElementById("household-id");
-const copyHouseholdIdButton = document.getElementById("copy-household-id");
+const householdNameInput = document.getElementById("household-name-input");
+const saveHouseholdNameButton = document.getElementById("save-household-name-button");
+const householdNameStatus = document.getElementById("household-name-status");
 const clearHouseholdButton = document.getElementById("clear-household-button");
 const deleteAccountButton = document.getElementById("delete-account-button");
 const deleteHouseholdButton = document.getElementById("delete-household-button");
@@ -153,7 +154,9 @@ async function refreshAuth() {
     currentRole = me.role || "member";
     currentTimezone = me.timezone || "UTC";
     authIdentity.textContent = currentRole;
-    householdIdEl.textContent = currentHouseholdId;
+    householdNameInput.value = me.household_name || "Household";
+    householdNameInput.disabled = currentRole !== "owner";
+    saveHouseholdNameButton.hidden = currentRole !== "owner";
     timezoneInput.value = currentTimezone;
     timezoneInput.disabled = currentRole !== "owner";
     saveTimezoneButton.hidden = currentRole !== "owner";
@@ -1351,8 +1354,42 @@ async function copyText(value, button, input = null) {
   }
 }
 
-copyHouseholdIdButton.addEventListener("click", () => {
-  copyText(currentHouseholdId, copyHouseholdIdButton);
+async function saveHouseholdName() {
+  const name = householdNameInput.value.trim();
+  if (!name || !currentHouseholdId) {
+    householdNameStatus.textContent = "Enter a household name.";
+    householdNameStatus.className = "status error visible";
+    return;
+  }
+  saveHouseholdNameButton.disabled = true;
+  saveHouseholdNameButton.textContent = "Saving…";
+  try {
+    const updated = await api(
+      `/households/${encodeURIComponent(currentHouseholdId)}/name`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      }
+    );
+    householdNameInput.value = updated.name;
+    householdNameStatus.textContent = "Household name saved.";
+    householdNameStatus.className = "status success visible";
+  } catch (error) {
+    householdNameStatus.textContent = `Could not save household name: ${error.message}`;
+    householdNameStatus.className = "status error visible";
+  } finally {
+    saveHouseholdNameButton.disabled = false;
+    saveHouseholdNameButton.textContent = "Save";
+  }
+}
+
+saveHouseholdNameButton.addEventListener("click", saveHouseholdName);
+householdNameInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    saveHouseholdName();
+  }
 });
 
 copyInviteButton.addEventListener("click", () => {

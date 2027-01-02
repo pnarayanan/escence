@@ -276,7 +276,10 @@ def test_web_ui_is_served() -> None:
     assert 'id="refresh-button"' not in index.text
     assert 'id="new-location-kind"' in index.text
     assert 'id="timezone-input"' in index.text
-    assert 'id="household-id"' in index.text
+    assert 'id="household-name-input"' in index.text
+    assert 'id="save-household-name-button"' in index.text
+    assert "Household ID" not in index.text
+    assert "Invite someone to this household" in index.text
     assert 'id="invite-form"' in index.text
     assert 'id="account-danger-zone"' in index.text
     assert "Danger zone" in index.text

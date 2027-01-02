@@ -3,5 +3,6 @@
   "household_id": "00000000-0000-0000-0000-000000000002",
   "role": "owner",
   "timezone": "UTC",
-  "scan_mode": "sync"
+  "scan_mode": "sync",
+  "household_name": "Local household"
 }

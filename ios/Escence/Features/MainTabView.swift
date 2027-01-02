@@ -15,6 +15,7 @@ struct MainTabView: View {
     let token: String
     let onSignOut: () -> Void
     let onUnauthorized: @MainActor () -> Void
+    let onHouseholdRenamed: (String) -> Void
 
     @State private var selection: Tab = .today
     @State private var showAccount = false
@@ -95,7 +96,8 @@ struct MainTabView: View {
                     privacyURL: config.privacyURL,
                     termsURL: config.termsURL,
                     onSignOut: onSignOut,
-                    onAccountDeleted: onUnauthorized
+                    onAccountDeleted: onUnauthorized,
+                    onHouseholdRenamed: onHouseholdRenamed
                 )
             }
             .escenceStatusBarScheme(.dark)

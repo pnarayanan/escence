@@ -56,6 +56,11 @@ protocol ShoppingAPI {
 protocol AccountAPI {
     func deleteAccount(token: String) async throws
     func clearHouseholdData(token: String, householdID: String) async throws
+    func updateHouseholdName(
+        token: String,
+        householdID: String,
+        name: String
+    ) async throws -> HouseholdNameResponse
     func createInvite(
         token: String,
         householdID: String,
@@ -170,6 +175,19 @@ final class APIClient: AuthAPI, TodayAPI, ScanAPI, ShoppingAPI, AccountAPI, Meal
             method: "DELETE",
             token: token,
             timeout: 60
+        )
+    }
+
+    func updateHouseholdName(
+        token: String,
+        householdID: String,
+        name: String
+    ) async throws -> HouseholdNameResponse {
+        try await send(
+            path: "households/\(householdID)/name",
+            method: "PATCH",
+            token: token,
+            body: try encoder.encode(HouseholdNameRequest(name: name))
         )
     }
 

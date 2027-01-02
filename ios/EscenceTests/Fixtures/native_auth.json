@@ -6,5 +6,6 @@
   "role": "owner",
   "timezone": "UTC",
   "scan_mode": "queue",
-  "expires_in_days": 30
+  "expires_in_days": 30,
+  "household_name": "Local household"
 }
