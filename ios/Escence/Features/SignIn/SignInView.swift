@@ -39,6 +39,7 @@ struct SignInView: View {
                 .scrollDismissesKeyboard(.interactively)
             }
         }
+        .escenceStatusBarScheme(.dark)
     }
 
     private var signInCard: some View {

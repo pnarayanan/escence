@@ -60,6 +60,7 @@ struct AccountView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbarBackground(Theme.paper, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .escenceStatusBarScheme(.light)
         .tint(Theme.forest)
         .onAppear {
             syncReminderState()

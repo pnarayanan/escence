@@ -98,6 +98,7 @@ struct MainTabView: View {
                     onAccountDeleted: onUnauthorized
                 )
             }
+            .escenceStatusBarScheme(.dark)
         }
     }
 }

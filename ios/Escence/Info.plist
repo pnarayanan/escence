@@ -35,10 +35,6 @@
 	</dict>
 	<key>UIUserInterfaceStyle</key>
 	<string>Light</string>
-	<key>UIViewControllerBasedStatusBarAppearance</key>
-	<false/>
-	<key>UIStatusBarStyle</key>
-	<string>UIStatusBarStyleLightContent</string>
 	<key>ESCENCE_API_BASE_URL</key>
 	<string>$(ESCENCE_API_BASE_URL)</string>
 	<key>GIDClientID</key>
