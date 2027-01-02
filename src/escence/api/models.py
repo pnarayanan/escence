@@ -149,6 +149,16 @@ class NativeGoogleAuthRequest(BaseModel):
     terms_accepted: bool = False
 
 
+class NativeAppleAuthRequest(BaseModel):
+    """Native iOS Apple sign-in: verified identity token plus optional invite."""
+
+    identity_token: str = Field(..., min_length=20)
+    nonce: str = Field(..., min_length=16, max_length=256)
+    name: str | None = Field(default=None, max_length=120)
+    invite_token: str | None = None
+    terms_accepted: bool = False
+
+
 class NativeAuthResponse(BaseModel):
     """Bearer session returned to the native client after sign-in."""
 

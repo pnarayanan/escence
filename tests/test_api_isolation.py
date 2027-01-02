@@ -24,6 +24,7 @@ EXPECTED_ROUTES = {
     ("GET", "/auth/login"),
     ("GET", "/auth/google"),
     ("POST", "/auth/native/google"),
+    ("POST", "/auth/native/apple"),
     ("GET", "/auth/providers"),
     ("GET", "/auth/apple"),
     ("POST", "/auth/apple/callback"),
@@ -129,6 +130,10 @@ def test_unauthenticated_protected_routes_rejected() -> None:
         ("GET", "/shopping-list"),
         ("POST", "/shopping-list"),
         ("PATCH", "/shopping-list/nope"),
+        ("GET", "/meal-preferences"),
+        ("PUT", "/meal-preferences"),
+        ("GET", "/meal-ideas"),
+        ("POST", "/meal-ideas/nope/add-missing"),
         ("GET", "/usage"),
         ("GET", "/scans"),
         ("GET", "/scans/nope"),
@@ -141,6 +146,7 @@ def test_unauthenticated_protected_routes_rejected() -> None:
         ("POST", "/inventory/nope/confirm"),
         ("POST", "/households/nope/invites"),
         ("PATCH", "/households/nope/timezone"),
+        ("DELETE", "/households/nope/data"),
         ("DELETE", "/households/nope"),
     ):
         kwargs = (

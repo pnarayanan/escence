@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import time
@@ -18,6 +20,7 @@ APPLE_ISSUER = "https://appleid.apple.com"
 APPLE_AUTHORIZE_URL = "https://appleid.apple.com/auth/authorize"
 APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token"
 APPLE_KEYS_URL = "https://appleid.apple.com/auth/keys"
+APPLE_IOS_BUNDLE_ID = "app.escence.ios"
 
 
 class AppleAuthError(RuntimeError):
@@ -158,6 +161,68 @@ def verify_id_token(
         raise AppleAuthError("Apple identity token verification failed") from exc
     if nonce is not None and claims.get("nonce") != nonce:
         raise AppleAuthError("Apple identity token nonce mismatch")
+    return claims
+
+
+def allowed_native_audiences() -> list[str]:
+    """Audiences accepted for native iOS Apple identity tokens.
+
+    Native tokens use the app bundle ID; APPLE_CLIENT_ID (the web Services ID)
+    is also accepted so a Services-ID token can be used by other native clients.
+    """
+    candidates: list[str] = []
+    ios_client = (os.environ.get("APPLE_IOS_CLIENT_ID") or APPLE_IOS_BUNDLE_ID).strip()
+    if ios_client:
+        candidates.append(ios_client)
+    web_client = (os.environ.get("APPLE_CLIENT_ID") or "").strip()
+    if web_client:
+        candidates.append(web_client)
+    return list(dict.fromkeys(candidates))
+
+
+def hash_nonce(raw_nonce: str) -> str:
+    """Return the lowercase SHA-256 hex digest Apple places in the token nonce."""
+    return hashlib.sha256(raw_nonce.encode("utf-8")).hexdigest()
+
+
+def verify_native_id_token(
+    id_token: str,
+    *,
+    nonce: str | None,
+    allowed_audiences: list[str] | None = None,
+    jwks_client: PyJWKClient | None = None,
+) -> dict[str, Any]:
+    """Verify a native Sign in with Apple identity token.
+
+    The iOS app sends the raw nonce; Apple receives its SHA-256 hex digest and
+    returns that digest in the identity token's ``nonce`` claim.
+    """
+    audiences = (
+        list(allowed_audiences) if allowed_audiences is not None else allowed_native_audiences()
+    )
+    if not audiences:
+        raise AppleAuthError("Apple sign-in is not configured")
+    if not nonce:
+        raise AppleAuthError("A sign-in nonce is required")
+    try:
+        key_client = jwks_client or PyJWKClient(APPLE_KEYS_URL)
+        signing_key = key_client.get_signing_key_from_jwt(id_token).key
+        claims = jwt.decode(
+            id_token,
+            signing_key,
+            algorithms=["RS256"],
+            audience=audiences,
+            issuer=APPLE_ISSUER,
+            options={"require": ["exp", "iss", "aud", "sub", "nonce"]},
+        )
+    except Exception as exc:
+        raise AppleAuthError("Apple identity token verification failed") from exc
+    actual_nonce = claims.get("nonce")
+    expected_nonce = hash_nonce(nonce)
+    if not isinstance(actual_nonce, str) or not hmac.compare_digest(actual_nonce, expected_nonce):
+        raise AppleAuthError("Apple identity token nonce mismatch")
+    if not claims.get("sub"):
+        raise AppleAuthError("Apple token subject is missing")
     return claims
 
 

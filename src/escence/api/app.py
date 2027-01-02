@@ -36,6 +36,7 @@ from escence.api.models import (
     InviteResponse,
     LocationCreateRequest,
     LocationResponse,
+    NativeAppleAuthRequest,
     NativeAuthResponse,
     NativeGoogleAuthRequest,
     ResolveRequest,
@@ -112,6 +113,64 @@ def _set_session_cookie(response: Response, token: str) -> None:
         secure=True,
         samesite="lax",
         path="/",
+    )
+
+
+def _complete_native_sign_in(
+    *,
+    issuer: str,
+    subject: str,
+    email: str | None,
+    email_verified: bool,
+    name: str | None,
+    invite_token: str | None,
+    terms_accepted: bool,
+) -> NativeAuthResponse:
+    """Finish a verified native sign-in and issue an Escence bearer session."""
+    cfg = load_config()
+    conn = db.connect()
+    try:
+        result = auth.complete_sign_in(
+            conn,
+            issuer=issuer,
+            subject=subject,
+            email=email,
+            email_verified=email_verified,
+            name=name,
+            invite_token=invite_token,
+            terms_accepted=terms_accepted,
+        )
+    finally:
+        conn.close()
+    if result.status != "ok" or result.session_token is None or result.household_id is None:
+        if result.status == "invite_required":
+            raise _api_error(
+                403,
+                "invite_required",
+                "Escence is invite-only; an invite is required",
+            )
+        raise _api_error(403, "invalid_invite", "That invite is not valid")
+    conn = db.connect()
+    try:
+        context = auth.get_session_context(conn, result.session_token)
+    finally:
+        conn.close()
+    if context is None:
+        raise _api_error(401, "not_authenticated", "Sign in required")
+    ttl_days = int(
+        os.environ.get(
+            "ESCENCE_SESSION_TTL_DAYS",
+            str(auth.DEFAULT_SESSION_TTL_DAYS),
+        )
+    )
+    return NativeAuthResponse(
+        token=result.session_token,
+        user_id=context.user_id,
+        household_id=context.household_id,
+        role=context.role,
+        timezone=context.timezone,
+        scan_mode="queue" if cfg.storage.backend == "r2" else "sync",
+        expires_in_days=ttl_days,
     )
 
 
@@ -290,9 +349,11 @@ def create_app() -> FastAPI:
     async def csrf_origin_check(request: Request, call_next):
         bearer = _bearer_token(request)
         has_session_cookie = auth.SESSION_COOKIE_NAME in request.cookies
-        skip_origin_check = request.url.path in {"/auth/apple/callback", "/auth/native/google"} or (
-            bearer is not None and not has_session_cookie
-        )
+        skip_origin_check = request.url.path in {
+            "/auth/apple/callback",
+            "/auth/native/google",
+            "/auth/native/apple",
+        } or (bearer is not None and not has_session_cookie)
         if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not skip_origin_check:
             origin = request.headers.get("origin")
             allowed_origins = {
@@ -420,7 +481,6 @@ def create_app() -> FastAPI:
     def auth_native_google(
         body: NativeGoogleAuthRequest,
     ) -> NativeAuthResponse:
-        cfg = load_config()
         try:
             claims = google_auth.verify_google_id_token(
                 body.id_token,
@@ -450,49 +510,48 @@ def create_app() -> FastAPI:
             )
         raw_name = claims.get("name")
         name = raw_name if isinstance(raw_name, str) else None
-        conn = db.connect()
-        try:
-            result = auth.complete_sign_in(
-                conn,
-                issuer=str(claims["iss"]),
-                subject=str(claims["sub"]),
-                email=email,
-                email_verified=True,
-                name=name,
-                invite_token=body.invite_token,
-                terms_accepted=body.terms_accepted,
-            )
-        finally:
-            conn.close()
-        if result.status != "ok" or result.session_token is None or result.household_id is None:
-            if result.status == "invite_required":
-                raise _api_error(
-                    403,
-                    "invite_required",
-                    "Escence is invite-only; an invite is required",
-                )
-            raise _api_error(403, "invalid_invite", "That invite is not valid")
-        conn = db.connect()
-        try:
-            context = auth.get_session_context(conn, result.session_token)
-        finally:
-            conn.close()
-        if context is None:
-            raise _api_error(401, "not_authenticated", "Sign in required")
-        ttl_days = int(
-            os.environ.get(
-                "ESCENCE_SESSION_TTL_DAYS",
-                str(auth.DEFAULT_SESSION_TTL_DAYS),
-            )
+        return _complete_native_sign_in(
+            issuer=str(claims["iss"]),
+            subject=str(claims["sub"]),
+            email=email,
+            email_verified=True,
+            name=name,
+            invite_token=body.invite_token,
+            terms_accepted=body.terms_accepted,
         )
-        return NativeAuthResponse(
-            token=result.session_token,
-            user_id=context.user_id,
-            household_id=context.household_id,
-            role=context.role,
-            timezone=context.timezone,
-            scan_mode="queue" if cfg.storage.backend == "r2" else "sync",
-            expires_in_days=ttl_days,
+
+    @app.post("/auth/native/apple", response_model=NativeAuthResponse)
+    def auth_native_apple(body: NativeAppleAuthRequest) -> NativeAuthResponse:
+        try:
+            claims = apple_auth.verify_native_id_token(
+                body.identity_token,
+                nonce=body.nonce,
+            )
+        except apple_auth.AppleAuthError:
+            logger.info("Rejected native Apple identity token")
+            raise _api_error(
+                401,
+                "invalid_apple_token",
+                "Apple sign-in could not be verified",
+            ) from None
+        if body.invite_token and not body.terms_accepted:
+            raise _api_error(
+                403,
+                "terms_required",
+                "Please agree to the Terms and Privacy Policy to continue",
+            )
+        raw_email = claims.get("email")
+        email = raw_email if isinstance(raw_email, str) and raw_email else None
+        email_verified_value = claims.get("email_verified")
+        email_verified = email_verified_value is True or str(email_verified_value).lower() == "true"
+        return _complete_native_sign_in(
+            issuer=apple_auth.APPLE_ISSUER,
+            subject=str(claims["sub"]),
+            email=email,
+            email_verified=email_verified,
+            name=body.name.strip() if body.name and body.name.strip() else None,
+            invite_token=body.invite_token,
+            terms_accepted=body.terms_accepted,
         )
 
     @app.get("/auth/apple", response_model=None)
