@@ -12,6 +12,7 @@ struct AccountView: View {
 
     @State private var copiedHouseholdID = false
     @State private var showDeleteConfirmation = false
+    @State private var showDangerZone = false
     @State private var isDeleting = false
     @State private var errorMessage: String?
 
@@ -20,21 +21,31 @@ struct AccountView: View {
     @State private var reminderMessage: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let errorMessage {
-                    ErrorBanner(message: errorMessage, onDismiss: { self.errorMessage = nil })
+        ZStack {
+            AppBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let errorMessage {
+                        ErrorBanner(message: errorMessage, onDismiss: { self.errorMessage = nil })
+                    }
+                    householdCard
+                    reminderCard
+                    dangerZone
+                    footerLinks
                 }
-                householdCard
-                reminderCard
-                footerLinks
+                .padding(.horizontal, 18)
+                .padding(.top, 20)
+                .padding(.bottom, 36)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 20)
-            .padding(.bottom, 36)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
         }
+        .navigationTitle("Account")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbarBackground(Theme.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .tint(Theme.forest)
         .onAppear {
             syncReminderState()
         }
@@ -52,7 +63,7 @@ struct AccountView: View {
 
     private var householdCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Eyebrow(text: "Account")
+            Eyebrow(text: "Profile")
             Text("Your household")
                 .font(Theme.serifTitle)
                 .foregroundStyle(Theme.ink)
@@ -104,27 +115,53 @@ struct AccountView: View {
             }
             .buttonStyle(PillButtonStyle(kind: .ghost))
             .padding(.top, 18)
-
-            Button {
-                showDeleteConfirmation = true
-            } label: {
-                HStack(spacing: 8) {
-                    if isDeleting {
-                        ProgressView()
-                            .tint(Theme.danger)
-                    }
-                    Text(isDeleting ? "Deleting…" : "Delete account")
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-            }
-            .buttonStyle(PillButtonStyle(kind: .danger))
-            .disabled(isDeleting)
-            .padding(.top, 8)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
+    }
+
+    private var dangerZone: some View {
+        DisclosureGroup(isExpanded: $showDangerZone) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Deleting your account permanently removes your scans and videos. If you’re the only household member, the household and inventory are deleted too. This cannot be undone.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+
+                Button {
+                    showDeleteConfirmation = true
+                } label: {
+                    HStack(spacing: 8) {
+                        if isDeleting {
+                            ProgressView()
+                                .tint(Theme.danger)
+                        }
+                        Text(isDeleting ? "Deleting…" : "Delete account")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(PillButtonStyle(kind: .danger))
+                .disabled(isDeleting)
+            }
+        } label: {
+            Text("Danger zone")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.muted)
+        }
+        .tint(Theme.muted)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Theme.cardSoft.opacity(0.7))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.line, lineWidth: 1)
+        )
     }
 
     private func infoRow(label: String, value: String) -> some View {

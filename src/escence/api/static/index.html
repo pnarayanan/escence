@@ -102,9 +102,17 @@
                     <p class="muted">Loading…</p>
                   </div>
                 </details>
-                <button type="button" id="delete-account-button" class="danger small">Delete account</button>
-                <button type="button" id="delete-household-button" class="danger small" hidden>Delete household</button>
                 <button type="button" id="sign-out-button" class="ghost small">Sign out</button>
+                <details id="account-danger-zone" class="account-panel-section account-danger-zone">
+                  <summary>Danger zone</summary>
+                  <div class="account-panel-body">
+                    <p class="muted invite-copy">
+                      Delete your account, or the entire household if you’re the owner. These actions cannot be undone.
+                    </p>
+                    <button type="button" id="delete-account-button" class="danger small">Delete account</button>
+                    <button type="button" id="delete-household-button" class="danger small" hidden>Delete household</button>
+                  </div>
+                </details>
               </div>
             </details>
           </div>

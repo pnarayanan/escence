@@ -273,6 +273,9 @@ def test_web_ui_is_served() -> None:
     assert 'id="timezone-input"' in index.text
     assert 'id="household-id"' in index.text
     assert 'id="invite-form"' in index.text
+    assert 'id="account-danger-zone"' in index.text
+    assert "Danger zone" in index.text
+    assert index.text.index('id="sign-out-button"') < index.text.index('id="delete-account-button"')
     assert "/static/google-g.svg" in index.text
     assert "/static/apple-logo.svg" in index.text
     assert 'id="auth-dialog"' in index.text

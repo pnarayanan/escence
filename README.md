@@ -146,13 +146,13 @@ The CLI scan command continues to use the seeded local household for local devel
 
 ### Native iOS app (Slices 1–3)
 
-The SwiftUI client lives in `ios/` as its own Xcode project (bundle ID `app.escence.ios`, iOS 17+). It opens on a five-tab shell shared with the same bearer session:
+The SwiftUI client lives in `ios/` as its own Xcode project (bundle ID `app.escence.ios`, iOS 17+). It opens on a four-tab shell shared with the same bearer session, with one Account button in the header:
 
 - **Today:** pending questions, automatic-resolution undo, up to five urgent items, the “next item” line, and Used it/Tossed actions.
 - **Shopping:** shared household list with add, mark purchased, dismiss, reasons, and system share.
 - **Scan:** record with the camera or choose a video from the library; trim to 60 seconds and export 720p MP4; choose a location and optional note; consent once to sending video (and any audio) to **Google Gemini**; upload directly to the signed R2 URL with progress; poll to completion; show observations, warnings, and failures. A pending scan is stored locally so an upload or processing job survives lost connections or the app being closed, and expired upload links are cleaned up automatically. Daily limits, paused scanning, active-scan conflicts, failed scans, storage errors, and permission denials have explicit messages.
 - **Kitchen:** active inventory grouped by configured location, sorted by expiry, with expandable rows, Still here/Used it/Tossed actions, unidentified items, and recently resolved items.
-- **Account:** role, timezone, household ID copy, sign out, in-app account deletion with confirmation, and a local morning reminder toggle/time. The reminder is rescheduled from Today and sends nothing when there are no questions or urgent items.
+- **Account:** the header’s Account button pushes a full Account page from the right (tab bar hidden, standard back button). It contains role, timezone, household ID copy, sign out, a local morning reminder toggle/time, and a collapsed **Danger zone** for account deletion with confirmation. The reminder is rescheduled from Today and sends nothing when there are no questions or urgent items. On the web, Delete account and Delete household now also live inside a collapsed **Danger zone** at the bottom of the Account panel.
 
 The Sign in with Apple capability, invite deep links, push notifications, UI test suite, and App Store/TestFlight setup remain later work. The Apple capability is intentionally not in the Xcode project until Apple Developer enrollment is approved.
 

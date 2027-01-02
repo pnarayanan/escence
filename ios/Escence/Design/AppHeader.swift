@@ -1,9 +1,8 @@
 import SwiftUI
-import UIKit
 
 struct BrandHeader: View {
     let context: CurrentContext?
-    var onSignOut: (() -> Void)?
+    var onAccount: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -21,8 +20,8 @@ struct BrandHeader: View {
                         .foregroundStyle(.white)
                 }
                 Spacer(minLength: 8)
-                if let context {
-                    accountMenu(context: context)
+                if context != nil, let onAccount {
+                    accountButton(action: onAccount)
                 }
             }
             .padding(.top, 6)
@@ -55,24 +54,12 @@ struct BrandHeader: View {
         }
     }
 
-    private func accountMenu(context: CurrentContext) -> some View {
-        Menu {
-            Button {
-                UIPasteboard.general.string = context.householdId
-            } label: {
-                Label("Copy household ID", systemImage: "doc.on.doc")
-            }
-            if let onSignOut {
-                Divider()
-                Button(role: .destructive, action: onSignOut) {
-                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
+    private func accountButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 15, weight: .semibold))
                 Text("Account")
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
             }
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(.white)
@@ -87,6 +74,7 @@ struct BrandHeader: View {
                     .stroke(.white.opacity(0.2), lineWidth: 1)
             )
         }
-        .accessibilityLabel("Account menu")
+        .buttonStyle(.plain)
+        .accessibilityLabel("Account")
     }
 }

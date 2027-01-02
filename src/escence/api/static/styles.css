@@ -259,6 +259,19 @@ h3 {
   padding-top: 0.55rem;
 }
 
+.account-danger-zone > summary {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.account-danger-zone .account-panel-body {
+  gap: 0.5rem;
+}
+
+.account-danger-zone .invite-copy {
+  margin: 0;
+}
+
 .auth-identity {
   font-size: 0.76rem;
   letter-spacing: 0.02em;
