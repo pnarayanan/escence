@@ -370,6 +370,42 @@ final class APIClientTests: XCTestCase {
         ])
     }
 
+    func testInviteAndClearHouseholdDataEndpoints() async throws {
+        let inviteData = Data(
+            "{\"email\":\"friend@example.com\",\"invite_url\":\"https://app.escence.app/auth/login?invite=abc\",\"expires_in_days\":7}".utf8
+        )
+        var clearCalled = false
+        MockURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer bearer-token")
+            switch (method, path) {
+            case ("POST", "/households/house-1/invites"):
+                let body = try XCTUnwrap(Self.bodyData(of: request))
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                XCTAssertEqual(json["email"] as? String, "friend@example.com")
+                return (Self.ok(request, data: inviteData), inviteData)
+            case ("DELETE", "/households/house-1/data"):
+                clearCalled = true
+                return (Self.ok(request, data: Data(), statusCode: 204), Data())
+            default:
+                XCTFail("Unexpected request \(method) \(path)")
+                return (Self.ok(request, data: Data("{}".utf8)), Data("{}".utf8))
+            }
+        }
+
+        let invite = try await client.createInvite(
+            token: "bearer-token",
+            householdID: "house-1",
+            email: "friend@example.com"
+        )
+        XCTAssertEqual(invite.email, "friend@example.com")
+        XCTAssertEqual(invite.inviteUrl, "https://app.escence.app/auth/login?invite=abc")
+        XCTAssertEqual(invite.expiresInDays, 7)
+        try await client.clearHouseholdData(token: "bearer-token", householdID: "house-1")
+        XCTAssertTrue(clearCalled)
+    }
+
     func testSyncScanMultipartAndAccountDeletion() async throws {
         let syncData = try TestFixtures.data("scan_sync")
         let videoBytes = Data("fake-mp4-bytes".utf8)

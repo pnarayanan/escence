@@ -2,6 +2,7 @@ const authUser = document.getElementById("auth-user");
 const authIdentity = document.getElementById("auth-identity");
 const householdIdEl = document.getElementById("household-id");
 const copyHouseholdIdButton = document.getElementById("copy-household-id");
+const clearHouseholdButton = document.getElementById("clear-household-button");
 const deleteAccountButton = document.getElementById("delete-account-button");
 const deleteHouseholdButton = document.getElementById("delete-household-button");
 const signOutButton = document.getElementById("sign-out-button");
@@ -157,6 +158,7 @@ async function refreshAuth() {
     timezoneInput.disabled = currentRole !== "owner";
     saveTimezoneButton.hidden = currentRole !== "owner";
     inviteSection.hidden = currentRole !== "owner";
+    clearHouseholdButton.hidden = currentRole !== "owner";
     deleteHouseholdButton.hidden = currentRole !== "owner";
     authUser.hidden = false;
     signedOut.hidden = true;
@@ -1394,10 +1396,30 @@ inviteForm.addEventListener("submit", async (event) => {
   }
 });
 
-async function confirmDestructiveAction(message) {
-  const answer = window.prompt(`${message}\n\nType DELETE to confirm.`);
-  return answer === "DELETE";
+async function confirmDestructiveAction(message, word = "DELETE") {
+  const answer = window.prompt(`${message}\n\nType ${word} to confirm.`);
+  return answer === word;
 }
+
+clearHouseholdButton.addEventListener("click", async () => {
+  const confirmed = await confirmDestructiveAction(
+    "Clear all inventory, scans, videos, and shopping-list entries for this household? Your household, locations, and meal preferences stay.",
+    "CLEAR"
+  );
+  if (!confirmed) {
+    return;
+  }
+  clearHouseholdButton.disabled = true;
+  try {
+    await api(`/households/${encodeURIComponent(currentHouseholdId)}/data`, {
+      method: "DELETE",
+    });
+    window.location.reload();
+  } catch (error) {
+    window.alert(`Could not start fresh: ${error.message}`);
+    clearHouseholdButton.disabled = false;
+  }
+});
 
 deleteAccountButton.addEventListener("click", async () => {
   const confirmed = await confirmDestructiveAction(

@@ -48,6 +48,12 @@ protocol ShoppingAPI {
 
 protocol AccountAPI {
     func deleteAccount(token: String) async throws
+    func clearHouseholdData(token: String, householdID: String) async throws
+    func createInvite(
+        token: String,
+        householdID: String,
+        email: String
+    ) async throws -> InviteResponse
 }
 
 protocol MealAPI {
@@ -128,6 +134,28 @@ final class APIClient: AuthAPI, TodayAPI, ScanAPI, ShoppingAPI, AccountAPI, Meal
 
     func deleteAccount(token: String) async throws {
         _ = try await sendData(path: "auth/account", method: "DELETE", token: token)
+    }
+
+    func clearHouseholdData(token: String, householdID: String) async throws {
+        _ = try await sendData(
+            path: "households/\(householdID)/data",
+            method: "DELETE",
+            token: token,
+            timeout: 60
+        )
+    }
+
+    func createInvite(
+        token: String,
+        householdID: String,
+        email: String
+    ) async throws -> InviteResponse {
+        try await send(
+            path: "households/\(householdID)/invites",
+            method: "POST",
+            token: token,
+            body: try encoder.encode(InviteRequest(email: email))
+        )
     }
 
     // MARK: - Today and kitchen

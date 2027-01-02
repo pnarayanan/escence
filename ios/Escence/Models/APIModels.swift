@@ -263,6 +263,16 @@ struct ShoppingItemUpdateRequest: Encodable, Sendable {
     let status: String
 }
 
+struct InviteRequest: Encodable, Sendable {
+    let email: String
+}
+
+struct InviteResponse: Decodable, Equatable, Sendable {
+    let email: String
+    let inviteUrl: String
+    let expiresInDays: Int
+}
+
 struct MealPreferences: Codable, Equatable, Sendable {
     var diet: String
     var cuisines: [String]
