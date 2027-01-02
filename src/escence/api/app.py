@@ -52,6 +52,9 @@ from escence.schemas import (
     Digest,
     InventoryItem,
     ItemStatus,
+    MealIdea,
+    MealPreferences,
+    MealType,
     ScanRecord,
     ScanStatus,
     ScanTier,
@@ -1096,6 +1099,50 @@ def create_app() -> FastAPI:
         if updated is None:
             raise _api_error(404, "shopping_item_not_found", "Shopping item not found")
         return updated
+
+    @app.get("/meal-preferences", response_model=MealPreferences)
+    def get_meal_preferences(
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> MealPreferences:
+        return service.get_meal_preferences(household_id=context.household_id)
+
+    @app.put("/meal-preferences", response_model=MealPreferences)
+    def update_meal_preferences(
+        body: MealPreferences,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> MealPreferences:
+        return service.update_meal_preferences(
+            body,
+            household_id=context.household_id,
+        )
+
+    @app.get("/meal-ideas", response_model=list[MealIdea])
+    def get_meal_ideas(
+        context: Annotated[RequestContext, Depends(get_current_context)],
+        meal: Annotated[MealType | None, Query()] = None,
+        limit: Annotated[int, Query(ge=1, le=6)] = 3,
+    ) -> list[MealIdea]:
+        return service.suggest_meal_ideas(
+            household_id=context.household_id,
+            meal=meal,
+            limit=limit,
+        )
+
+    @app.post(
+        "/meal-ideas/{recipe_id}/add-missing",
+        response_model=list[ShoppingListItem],
+    )
+    def add_missing_recipe_ingredients(
+        recipe_id: str,
+        context: Annotated[RequestContext, Depends(get_current_context)],
+    ) -> list[ShoppingListItem]:
+        try:
+            return service.add_missing_recipe_ingredients(
+                recipe_id,
+                household_id=context.household_id,
+            )
+        except service.MealRecipeNotFoundError:
+            raise _api_error(404, "recipe_not_found", "Recipe not found") from None
 
     @app.post("/inventory/{item_id}/resolve", response_model=InventoryItem)
     def resolve_inventory_item(

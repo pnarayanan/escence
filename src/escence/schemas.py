@@ -304,6 +304,76 @@ class ShoppingListItem(_EscenceModel):
     updated_at: datetime = Field(default_factory=utc_now)
 
 
+class MealDiet(StrEnum):
+    ANY = "any"
+    VEGETARIAN = "vegetarian"
+    VEGAN = "vegan"
+    MEDITERRANEAN = "mediterranean"
+    HIGH_PROTEIN = "high_protein"
+    LIGHT = "light"
+
+
+class MealType(StrEnum):
+    BREAKFAST = "breakfast"
+    LUNCH = "lunch"
+    DINNER = "dinner"
+
+
+class MealPreferences(_EscenceModel):
+    """Household-level recipe preferences."""
+
+    diet: MealDiet = MealDiet.ANY
+    cuisines: list[str] = Field(default_factory=list)
+    meal_types: list[MealType] = Field(
+        default_factory=lambda: [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER],
+        min_length=1,
+    )
+    avoid_ingredients: list[str] = Field(default_factory=list)
+    max_prep_minutes: int = Field(default=45, ge=5, le=180)
+
+    @field_validator("cuisines", "avoid_ingredients", mode="before")
+    @classmethod
+    def _clean_string_list(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            parts = value.split(",")
+        elif isinstance(value, list):
+            parts = [str(part) for part in value]
+        else:
+            return []
+        cleaned: list[str] = []
+        for part in parts:
+            text = " ".join(part.strip().lower().split())
+            if text and text not in cleaned:
+                cleaned.append(text)
+        return cleaned
+
+
+class MealIdeaUse(_EscenceModel):
+    """An inventory item that a recipe idea would use."""
+
+    ingredient: str
+    item_id: str
+    item_name: str
+    days_until_expiry: int | None = None
+
+
+class MealIdea(_EscenceModel):
+    """A recipe suggestion grounded in the household's current kitchen."""
+
+    recipe_id: str
+    title: str
+    description: str
+    meal_types: list[MealType] = Field(default_factory=list)
+    cuisines: list[str] = Field(default_factory=list)
+    diet_tags: list[str] = Field(default_factory=list)
+    prep_minutes: int
+    uses: list[MealIdeaUse] = Field(default_factory=list)
+    missing_ingredients: list[str] = Field(default_factory=list)
+    steps: list[str] = Field(default_factory=list)
+
+
 class UsageLog(_EscenceModel):
     """Per-run telemetry stored in usage_log (matches architecture.md core rules)."""
 

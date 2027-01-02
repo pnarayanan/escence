@@ -16,6 +16,9 @@ from escence.schemas import (
     InventoryItem,
     ItemAmountLeft,
     ItemStatus,
+    MealDiet,
+    MealPreferences,
+    MealType,
     ResolvedBy,
     ScanRecord,
     ShoppingListItem,
@@ -763,6 +766,59 @@ def _row_to_shopping_item(row: dict) -> ShoppingListItem:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
+
+
+def _row_to_meal_preferences(row: dict) -> MealPreferences:
+    return MealPreferences(
+        diet=MealDiet(row["diet"]),
+        cuisines=list(row.get("cuisines") or []),
+        meal_types=[MealType(value) for value in row.get("meal_types") or []],
+        avoid_ingredients=list(row.get("avoid_ingredients") or []),
+        max_prep_minutes=int(row["max_prep_minutes"]),
+    )
+
+
+def get_meal_preferences(
+    conn: psycopg.Connection,
+    household_id: str,
+) -> MealPreferences | None:
+    row = conn.execute(
+        "SELECT * FROM meal_preferences WHERE household_id = %s",
+        (UUID(str(household_id)),),
+    ).fetchone()
+    return _row_to_meal_preferences(row) if row else None
+
+
+def upsert_meal_preferences(
+    conn: psycopg.Connection,
+    household_id: str,
+    preferences: MealPreferences,
+) -> MealPreferences:
+    row = conn.execute(
+        """
+        INSERT INTO meal_preferences (
+            household_id, diet, cuisines, meal_types, avoid_ingredients, max_prep_minutes
+        )
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (household_id) DO UPDATE SET
+            diet = EXCLUDED.diet,
+            cuisines = EXCLUDED.cuisines,
+            meal_types = EXCLUDED.meal_types,
+            avoid_ingredients = EXCLUDED.avoid_ingredients,
+            max_prep_minutes = EXCLUDED.max_prep_minutes,
+            updated_at = now()
+        RETURNING *
+        """,
+        (
+            UUID(str(household_id)),
+            preferences.diet.value,
+            preferences.cuisines,
+            [meal_type.value for meal_type in preferences.meal_types],
+            preferences.avoid_ingredients,
+            preferences.max_prep_minutes,
+        ),
+    ).fetchone()
+    return _row_to_meal_preferences(row)
 
 
 def list_shopping_items(

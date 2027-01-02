@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 
-from escence import db
+from escence import db, recipes
 from escence.adapters.base import ScanAdapter
 from escence.adapters.registry import build_adapter, resolve_tier_config
 from escence.config import AppConfig, load_config, load_dotenv
@@ -23,6 +23,9 @@ from escence.schemas import (
     InventoryItem,
     ItemAmountLeft,
     ItemStatus,
+    MealIdea,
+    MealPreferences,
+    MealType,
     ResolvedBy,
     ScanArtifact,
     ScanRecord,
@@ -53,6 +56,10 @@ MAX_LOCATION_NAME_LENGTH = 60
 
 class ItemNotFoundError(LookupError):
     """Raised when an inventory item does not exist."""
+
+
+class MealRecipeNotFoundError(LookupError):
+    """Raised when a curated recipe id does not exist."""
 
 
 class LocationAlreadyExistsError(ValueError):
@@ -599,6 +606,97 @@ def update_shopping_item(
     try:
         with db.household_transaction(conn, household_id):
             return db.update_shopping_status(conn, household_id, item_id, status)
+    finally:
+        conn.close()
+
+
+def get_meal_preferences(
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> MealPreferences:
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            stored = db.get_meal_preferences(conn, household_id)
+            return stored or MealPreferences()
+    finally:
+        conn.close()
+
+
+def update_meal_preferences(
+    preferences: MealPreferences,
+    *,
+    household_id: str,
+    config_path: str | Path | None = None,
+) -> MealPreferences:
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            return db.upsert_meal_preferences(conn, household_id, preferences)
+    finally:
+        conn.close()
+
+
+def suggest_meal_ideas(
+    *,
+    household_id: str,
+    meal: MealType | None = None,
+    limit: int = 3,
+    today: date | None = None,
+    config_path: str | Path | None = None,
+) -> list[MealIdea]:
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            items = db.list_items(conn, household_id)
+            preferences = db.get_meal_preferences(conn, household_id) or MealPreferences()
+            timezone = db.get_household_timezone(conn, household_id)
+    finally:
+        conn.close()
+    current_date = today or today_in_timezone(timezone)
+    return recipes.suggest_meal_ideas(
+        items,
+        preferences,
+        today=current_date,
+        limit=limit,
+        meal=meal,
+    )
+
+
+def add_missing_recipe_ingredients(
+    recipe_id: str,
+    *,
+    household_id: str,
+    today: date | None = None,
+    config_path: str | Path | None = None,
+) -> list[ShoppingListItem]:
+    recipe = recipes.recipe_by_id(recipe_id)
+    if recipe is None:
+        raise MealRecipeNotFoundError(recipe_id)
+    _load_config(config_path)
+    conn = db.connect()
+    try:
+        with db.household_transaction(conn, household_id):
+            items = db.list_items(conn, household_id)
+            timezone = db.get_household_timezone(conn, household_id)
+            current_date = today or today_in_timezone(timezone)
+            missing = recipes.missing_ingredients_for_recipe(
+                recipe,
+                items,
+                today=current_date,
+            )
+            added: list[ShoppingListItem] = []
+            seen: set[str] = set()
+            for name in missing:
+                entry = _suggest_shopping(conn, household_id, name, manual=True)
+                if entry is not None and entry.id not in seen:
+                    seen.add(entry.id)
+                    added.append(entry)
+            return added
     finally:
         conn.close()
 

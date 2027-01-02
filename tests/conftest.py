@@ -102,6 +102,7 @@ TABLES = (
     "sessions",
     "identities",
     "memberships",
+    "meal_preferences",
     "households",
     "users",
 )
