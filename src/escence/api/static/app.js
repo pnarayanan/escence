@@ -46,6 +46,17 @@ const shoppingInput = document.getElementById("shopping-input");
 const shoppingAddButton = document.getElementById("shopping-add-button");
 const shoppingStatus = document.getElementById("shopping-status");
 const shareShoppingButton = document.getElementById("share-shopping-button");
+const mealPreferencesButton = document.getElementById("meal-preferences-button");
+const mealPreferencesSummary = document.getElementById("meal-preferences-summary");
+const mealTypeFilters = document.getElementById("meal-type-filters");
+const mealIdeasList = document.getElementById("meal-ideas-list");
+const mealStatus = document.getElementById("meal-status");
+const mealPreferencesDialog = document.getElementById("meal-preferences-dialog");
+const mealPreferencesForm = document.getElementById("meal-preferences-form");
+const mealDietSelect = document.getElementById("meal-diet-select");
+const mealPrepSelect = document.getElementById("meal-prep-select");
+const mealAvoidInput = document.getElementById("meal-avoid-input");
+const mealPreferencesError = document.getElementById("meal-preferences-error");
 const inventoryList = document.getElementById("inventory-list");
 const inventoryCount = document.getElementById("inventory-count");
 
@@ -57,6 +68,15 @@ let currentRole = "member";
 let currentTimezone = "UTC";
 let timezoneAutoAttempted = false;
 let shoppingItems = [];
+let mealPreferences = {
+  diet: "any",
+  cuisines: [],
+  meal_types: ["breakfast", "lunch", "dinner"],
+  avoid_ingredients: [],
+  max_prep_minutes: 45,
+};
+let mealIdeas = [];
+let mealFilter = "";
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -703,19 +723,170 @@ function renderShopping(items) {
     .join("");
 }
 
+const DIET_LABELS = {
+  any: "Any diet",
+  vegetarian: "Vegetarian",
+  vegan: "Vegan",
+  mediterranean: "Mediterranean",
+  high_protein: "High protein",
+  light: "Light",
+};
+
+const CUISINE_LABELS = {
+  indian: "Indian",
+  mediterranean: "Mediterranean",
+  american: "American",
+};
+
+const MEAL_LABELS = {
+  breakfast: "Breakfast",
+  lunch: "Lunch",
+  dinner: "Dinner",
+};
+
+function formatMealPreferences(prefs) {
+  const parts = [DIET_LABELS[prefs.diet] || "Any diet"];
+  if (prefs.cuisines && prefs.cuisines.length) {
+    parts.push(prefs.cuisines.map((item) => CUISINE_LABELS[item] || formatItemName(item)).join(", "));
+  } else {
+    parts.push("Any cuisine");
+  }
+  if (prefs.meal_types && prefs.meal_types.length) {
+    parts.push(prefs.meal_types.map((item) => MEAL_LABELS[item] || item).join(", "));
+  }
+  parts.push(`up to ${prefs.max_prep_minutes} min`);
+  if (prefs.avoid_ingredients && prefs.avoid_ingredients.length) {
+    parts.push(`avoiding ${prefs.avoid_ingredients.join(", ")}`);
+  }
+  return parts.join(" · ");
+}
+
+function formatMealExpiry(days) {
+  if (days === null || days === undefined) {
+    return "";
+  }
+  if (days <= 0) {
+    return "use today";
+  }
+  if (days === 1) {
+    return "use soon";
+  }
+  return `in ${days} days`;
+}
+
+function setMealStatus(message, kind = "") {
+  mealStatus.textContent = message;
+  mealStatus.className = `status${message ? ` visible ${kind}`.trimEnd() : ""}`;
+}
+
+function renderMealIdeas(prefs, ideas) {
+  mealPreferences = prefs;
+  mealIdeas = ideas || [];
+  mealPreferencesSummary.textContent = formatMealPreferences(mealPreferences);
+  mealTypeFilters.querySelectorAll("[data-meal-filter]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.mealFilter === mealFilter);
+  });
+
+  if (!mealIdeas.length) {
+    mealIdeasList.innerHTML = `<p class="muted">No ideas match your kitchen and preferences yet. Add a few items or loosen your preferences.</p>`;
+    return;
+  }
+
+  mealIdeasList.innerHTML = mealIdeas
+    .map((idea) => {
+      const uses = idea.uses || [];
+      const missing = idea.missing_ingredients || [];
+      const usesText = uses.length
+        ? uses
+            .map((use) => {
+              const expiry = formatMealExpiry(use.days_until_expiry);
+              return `${escapeHtml(formatItemName(use.ingredient))}${expiry ? ` (${escapeHtml(expiry)})` : ""}`;
+            })
+            .join(", ")
+        : "Nothing from your kitchen yet";
+      const missingText = missing.length
+        ? missing.map((item) => escapeHtml(formatItemName(item))).join(", ")
+        : "Nothing missing";
+      const meta = [
+        `${idea.prep_minutes} min`,
+        ...(idea.cuisines || []).map((item) => CUISINE_LABELS[item] || formatItemName(item)),
+        ...(idea.diet_tags || [])
+          .filter((tag) => tag !== "vegetarian" || idea.diet_tags.length === 1)
+          .slice(0, 2)
+          .map((tag) => DIET_LABELS[tag] || formatItemName(tag)),
+      ].join(" · ");
+      const steps = (idea.steps || []).map((step) => `<li>${escapeHtml(step)}</li>`).join("");
+      const addButton = missing.length
+        ? `<button type="button" class="btn secondary small" data-meal-add="${escapeHtml(idea.recipe_id)}">Add missing to shopping</button>`
+        : `<span class="meal-added">Ready to cook</span>`;
+      return `
+        <article class="meal-idea">
+          <div>
+            <h3>${escapeHtml(idea.title)}</h3>
+            <p class="meal-meta">${escapeHtml(meta)}</p>
+          </div>
+          <p class="meal-uses"><strong>Uses:</strong> ${usesText}</p>
+          <p class="meal-missing"><strong>Missing:</strong> ${missingText}</p>
+          <details>
+            <summary>How to make it</summary>
+            <ol>${steps}</ol>
+          </details>
+          <div class="meal-actions">${addButton}</div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function populateMealPreferencesForm() {
+  mealDietSelect.value = mealPreferences.diet || "any";
+  mealPrepSelect.value = String(mealPreferences.max_prep_minutes || 45);
+  mealAvoidInput.value = (mealPreferences.avoid_ingredients || []).join(", ");
+  const cuisines = new Set(mealPreferences.cuisines || []);
+  const mealTypes = new Set(mealPreferences.meal_types || []);
+  mealPreferencesForm.querySelectorAll('input[name="meal-cuisine"]').forEach((input) => {
+    input.checked = cuisines.has(input.value);
+  });
+  mealPreferencesForm.querySelectorAll('input[name="meal-type"]').forEach((input) => {
+    input.checked = mealTypes.has(input.value);
+  });
+  mealPreferencesError.hidden = true;
+}
+
+function openMealPreferencesDialog() {
+  populateMealPreferencesForm();
+  if (typeof mealPreferencesDialog.showModal === "function") {
+    mealPreferencesDialog.showModal();
+  } else {
+    mealPreferencesDialog.setAttribute("open", "");
+  }
+}
+
+function closeMealPreferencesDialog() {
+  if (typeof mealPreferencesDialog.close === "function") {
+    mealPreferencesDialog.close();
+  } else {
+    mealPreferencesDialog.removeAttribute("open");
+  }
+}
+
 async function refresh() {
   try {
-    const [inventory, digest, scans, locationData, shopping] = await Promise.all([
+    const mealIdeasUrl = `/meal-ideas?limit=3${mealFilter ? `&meal=${encodeURIComponent(mealFilter)}` : ""}`;
+    const [inventory, digest, scans, locationData, shopping, preferences, ideas] = await Promise.all([
       api("/inventory"),
       api("/digest"),
       api("/scans?limit=10"),
       api("/locations"),
       api("/shopping-list"),
+      api("/meal-preferences"),
+      api(mealIdeasUrl),
     ]);
     locations = (locationData || []).map((location) => location.name);
     renderLocationOptions();
     renderToday(inventory, digest);
     renderShopping(shopping);
+    renderMealIdeas(preferences, ideas);
     renderInventory(inventory, locations, scans);
     renderScans(scans);
   } catch (error) {
@@ -1269,6 +1440,100 @@ signOutButton.addEventListener("click", async () => {
     await api("/auth/logout", { method: "POST" });
   } finally {
     window.location = "/";
+  }
+});
+
+mealPreferencesButton.addEventListener("click", openMealPreferencesDialog);
+
+document.querySelectorAll("[data-close-meal-prefs]").forEach((button) => {
+  button.addEventListener("click", closeMealPreferencesDialog);
+});
+
+mealPreferencesDialog.addEventListener("click", (event) => {
+  if (event.target === mealPreferencesDialog) {
+    closeMealPreferencesDialog();
+  }
+});
+
+mealTypeFilters.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-meal-filter]");
+  if (!button || button.dataset.mealFilter === mealFilter) {
+    return;
+  }
+  mealFilter = button.dataset.mealFilter || "";
+  setMealStatus("");
+  refresh();
+});
+
+mealIdeasList.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-meal-add]");
+  if (!button) {
+    return;
+  }
+  const recipeId = button.dataset.mealAdd;
+  button.disabled = true;
+  button.textContent = "Adding…";
+  try {
+    const added = await api(`/meal-ideas/${encodeURIComponent(recipeId)}/add-missing`, {
+      method: "POST",
+    });
+    const count = (added || []).length;
+    setMealStatus(
+      count
+        ? `Added ${count} item${count === 1 ? "" : "s"} to your shopping list.`
+        : "Nothing missing—your kitchen already has what this recipe needs.",
+      "success"
+    );
+    await refresh();
+  } catch (error) {
+    setMealStatus(`Could not add missing items: ${error.message}`, "error");
+    button.disabled = false;
+    button.textContent = "Add missing to shopping";
+  }
+});
+
+mealPreferencesForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const cuisines = Array.from(
+    mealPreferencesForm.querySelectorAll('input[name="meal-cuisine"]:checked')
+  ).map((input) => input.value);
+  const mealTypes = Array.from(
+    mealPreferencesForm.querySelectorAll('input[name="meal-type"]:checked')
+  ).map((input) => input.value);
+  if (!mealTypes.length) {
+    mealPreferencesError.hidden = false;
+    return;
+  }
+  mealPreferencesError.hidden = true;
+  const payload = {
+    diet: mealDietSelect.value,
+    cuisines,
+    meal_types: mealTypes,
+    avoid_ingredients: mealAvoidInput.value
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean),
+    max_prep_minutes: Number(mealPrepSelect.value),
+  };
+  const submitButton = mealPreferencesForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  submitButton.textContent = "Saving…";
+  try {
+    await api("/meal-preferences", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    closeMealPreferencesDialog();
+    mealFilter = "";
+    setMealStatus("Meal preferences saved.", "success");
+    await refresh();
+  } catch (error) {
+    mealPreferencesError.textContent = `Could not save preferences: ${error.message}`;
+    mealPreferencesError.hidden = false;
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Save preferences";
   }
 });
 

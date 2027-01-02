@@ -50,7 +50,24 @@ protocol AccountAPI {
     func deleteAccount(token: String) async throws
 }
 
-final class APIClient: AuthAPI, TodayAPI, ScanAPI, ShoppingAPI, AccountAPI {
+protocol MealAPI {
+    func mealPreferences(token: String) async throws -> MealPreferences
+    func updateMealPreferences(
+        token: String,
+        preferences: MealPreferences
+    ) async throws -> MealPreferences
+    func mealIdeas(
+        token: String,
+        meal: String?,
+        limit: Int
+    ) async throws -> [MealIdea]
+    func addMissingRecipeIngredients(
+        token: String,
+        recipeID: String
+    ) async throws -> [ShoppingListItem]
+}
+
+final class APIClient: AuthAPI, TodayAPI, ScanAPI, ShoppingAPI, AccountAPI, MealAPI {
     private let baseURL: URL
     private let session: URLSession
     private let decoder: JSONDecoder
@@ -256,6 +273,47 @@ final class APIClient: AuthAPI, TodayAPI, ScanAPI, ShoppingAPI, AccountAPI {
             method: "PATCH",
             token: token,
             body: try encoder.encode(ShoppingItemUpdateRequest(status: status))
+        )
+    }
+
+    // MARK: - Cook
+
+    func mealPreferences(token: String) async throws -> MealPreferences {
+        try await send(path: "meal-preferences", token: token)
+    }
+
+    func updateMealPreferences(
+        token: String,
+        preferences: MealPreferences
+    ) async throws -> MealPreferences {
+        try await send(
+            path: "meal-preferences",
+            method: "PUT",
+            token: token,
+            body: try encoder.encode(preferences)
+        )
+    }
+
+    func mealIdeas(
+        token: String,
+        meal: String?,
+        limit: Int = 3
+    ) async throws -> [MealIdea] {
+        var queryItems = [URLQueryItem(name: "limit", value: String(limit))]
+        if let meal, !meal.isEmpty {
+            queryItems.append(URLQueryItem(name: "meal", value: meal))
+        }
+        return try await send(path: "meal-ideas", token: token, queryItems: queryItems)
+    }
+
+    func addMissingRecipeIngredients(
+        token: String,
+        recipeID: String
+    ) async throws -> [ShoppingListItem] {
+        try await send(
+            path: "meal-ideas/\(recipeID)/add-missing",
+            method: "POST",
+            token: token
         )
     }
 

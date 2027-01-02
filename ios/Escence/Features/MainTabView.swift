@@ -3,6 +3,7 @@ import SwiftUI
 struct MainTabView: View {
     private enum Tab: Hashable {
         case today
+        case cook
         case shopping
         case scan
         case kitchen
@@ -37,6 +38,16 @@ struct MainTabView: View {
                         .tag(Tab.today)
                         .tabItem {
                             Label("Today", systemImage: "checklist")
+                        }
+
+                        CookView(
+                            api: api,
+                            token: token,
+                            onUnauthorized: onUnauthorized
+                        )
+                        .tag(Tab.cook)
+                        .tabItem {
+                            Label("Cook", systemImage: "fork.knife")
                         }
 
                         ShoppingView(

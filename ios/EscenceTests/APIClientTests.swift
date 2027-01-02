@@ -308,6 +308,68 @@ final class APIClientTests: XCTestCase {
         XCTAssertTrue(deleteCalled)
     }
 
+    func testMealPreferencesIdeasAndAddMissingEndpoints() async throws {
+        let preferencesData = try TestFixtures.data("meal_preferences")
+        let ideasData = try TestFixtures.data("meal_ideas")
+        let shoppingData = try TestFixtures.data("shopping")
+        let rawShopping = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: shoppingData) as? [[String: Any]]
+        )
+        let addedData = try JSONSerialization.data(withJSONObject: [rawShopping[0]])
+        var seen: [String] = []
+
+        MockURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            seen.append("\(method) \(path)\(request.url?.query.map { "?\($0)" } ?? "")")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer bearer-token")
+            switch (method, path) {
+            case ("GET", "/meal-preferences"):
+                return (Self.ok(request, data: preferencesData), preferencesData)
+            case ("PUT", "/meal-preferences"):
+                let body = try XCTUnwrap(Self.bodyData(of: request))
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                XCTAssertEqual(json["diet"] as? String, "vegetarian")
+                XCTAssertEqual(json["cuisines"] as? [String], ["indian"])
+                XCTAssertEqual(json["meal_types"] as? [String], ["breakfast", "lunch", "dinner"])
+                XCTAssertEqual(json["avoid_ingredients"] as? [String], ["peanuts"])
+                XCTAssertEqual(json["max_prep_minutes"] as? Int, 30)
+                return (Self.ok(request, data: preferencesData), preferencesData)
+            case ("GET", "/meal-ideas"):
+                XCTAssertEqual(request.url?.query, "limit=3&meal=breakfast")
+                return (Self.ok(request, data: ideasData), ideasData)
+            case ("POST", "/meal-ideas/masala-scrambled-eggs/add-missing"):
+                return (Self.ok(request, data: addedData), addedData)
+            default:
+                XCTFail("Unexpected request \(method) \(path)")
+                return (Self.ok(request, data: Data("{}".utf8)), Data("{}".utf8))
+            }
+        }
+
+        let preferences = try await client.mealPreferences(token: "bearer-token")
+        XCTAssertEqual(preferences.diet, "vegetarian")
+        let updated = try await client.updateMealPreferences(
+            token: "bearer-token",
+            preferences: preferences
+        )
+        XCTAssertEqual(updated.maxPrepMinutes, 30)
+        let ideas = try await client.mealIdeas(token: "bearer-token", meal: "breakfast", limit: 3)
+        XCTAssertEqual(ideas.count, 2)
+        XCTAssertEqual(ideas.first?.uses.count, 3)
+        let added = try await client.addMissingRecipeIngredients(
+            token: "bearer-token",
+            recipeID: "masala-scrambled-eggs"
+        )
+        XCTAssertEqual(added.map(\.name), ["Milk"])
+
+        XCTAssertEqual(seen, [
+            "GET /meal-preferences",
+            "PUT /meal-preferences",
+            "GET /meal-ideas?limit=3&meal=breakfast",
+            "POST /meal-ideas/masala-scrambled-eggs/add-missing",
+        ])
+    }
+
     func testSyncScanMultipartAndAccountDeletion() async throws {
         let syncData = try TestFixtures.data("scan_sync")
         let videoBytes = Data("fake-mp4-bytes".utf8)

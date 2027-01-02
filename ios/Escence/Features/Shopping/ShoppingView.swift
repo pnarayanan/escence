@@ -42,7 +42,7 @@ struct ShoppingView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
                     Eyebrow(text: "Shopping list")
-                    Text("What to buy next")
+                    Text("Buy next")
                         .font(Theme.serifTitle)
                         .foregroundStyle(Theme.ink)
                 }

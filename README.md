@@ -19,7 +19,8 @@ Early prototype. The tested path currently includes:
 - Gemini and Elorian Glimpse video adapters
 - Pydantic contracts, Postgres storage with household-scoped row-level security
 - Google OIDC and optional Sign in with Apple, hashed server-side sessions, verified-email account linking, invite-only onboarding, and owner join invites
-- Native iOS app under `ios/` (Slices 1–3): Google ID-token sign-in and Keychain bearer sessions; Today with questions, undo, and Used it/Tossed; video scanning with 720p/60-second compression, one-time AI-provider consent, direct R2 upload progress, polling, and interrupted-scan recovery; shared Shopping list; grouped Kitchen list; account deletion; local morning reminder that stays silent when nothing is urgent; and a refreshed leaf app icon
+- Native iOS app under `ios/` (Slices 1–3 + Cook): Google ID-token sign-in and Keychain bearer sessions; Today with questions, undo, and Used it/Tossed; video scanning with 720p/60-second compression, one-time AI-provider consent, direct R2 upload progress, polling, and interrupted-scan recovery; shared Shopping list; grouped Kitchen list; account deletion; local morning reminder that stays silent when nothing is urgent; and a refreshed leaf app icon
+- **Cook** on both web and iOS: household meal preferences (diet, cuisines, meals, prep time, avoid/allergies), curated recipe ideas grounded in active inventory and ranked toward expiring items, pantry-staple assumptions, and one-tap adding of missing ingredients to the shared Shopping list
 - CLI scan runner that persists inventory state, raw responses, and usage telemetry
 - Deterministic state transitions with whole-word shelf-life matching, per-storage estimates (fridge/freezer/pantry/counter), and label-date preservation
 - Self-updating inventory: forgotten-ID matching, partial-scan protection, careful automatic `CONSUMED` after spaced misses, 7-day undo, expired-item “Used or tossed?” questions, restock detection, and storage moves
@@ -146,13 +147,14 @@ The CLI scan command continues to use the seeded local household for local devel
 
 ### Native iOS app (Slices 1–3)
 
-The SwiftUI client lives in `ios/` as its own Xcode project (bundle ID `app.escence.ios`, iOS 17+). It opens on a four-tab shell shared with the same bearer session, with one Account button in the header:
+The SwiftUI client lives in `ios/` as its own Xcode project (bundle ID `app.escence.ios`, iOS 17+). It opens on a five-tab shell shared with the same bearer session, with a single icon-only Account button in the header:
 
 - **Today:** pending questions, automatic-resolution undo, up to five urgent items, the “next item” line, and Used it/Tossed actions.
+- **Cook:** “From your kitchen” recipe ideas with household meal preferences, meal-type filters (All/Breakfast/Lunch/Dinner), uses/missing ingredient lines, expandable steps, and one-tap “Add missing to shopping.” Preferences live in a sheet (diet, cuisines, meals, max prep time, avoid/allergies) and are stored per household.
 - **Shopping:** shared household list with add, mark purchased, dismiss, reasons, and system share.
 - **Scan:** record with the camera or choose a video from the library; trim to 60 seconds and export 720p MP4; choose a location and optional note; consent once to sending video (and any audio) to **Google Gemini**; upload directly to the signed R2 URL with progress; poll to completion; show observations, warnings, and failures. A pending scan is stored locally so an upload or processing job survives lost connections or the app being closed, and expired upload links are cleaned up automatically. Daily limits, paused scanning, active-scan conflicts, failed scans, storage errors, and permission denials have explicit messages.
 - **Kitchen:** active inventory grouped by configured location, sorted by expiry, with expandable rows, Still here/Used it/Tossed actions, unidentified items, and recently resolved items.
-- **Account:** the header’s Account button pushes a full Account page from the right (tab bar hidden, standard back button). It contains role, timezone, household ID copy, sign out, a local morning reminder toggle/time, and a collapsed **Danger zone** for account deletion with confirmation. The reminder is rescheduled from Today and sends nothing when there are no questions or urgent items. On the web, Delete account and Delete household now also live inside a collapsed **Danger zone** at the bottom of the Account panel.
+- **Account:** the header’s icon-only silhouette button pushes a full Account page from the right (tab bar hidden, standard back button). It contains role, timezone, household ID copy, sign out, a local morning reminder toggle/time, and a collapsed **Danger zone** for account deletion with confirmation. The reminder is rescheduled from Today and sends nothing when there are no questions or urgent items. On the web, Delete account and Delete household now also live inside a collapsed **Danger zone** at the bottom of the Account panel. Web headings are shortened to **Use first / Next up**, **Buy next**, and **In your kitchen**, and a **Cook — From your kitchen** card sits at the same level as Today and Shopping.
 
 The Sign in with Apple capability, invite deep links, push notifications, UI test suite, and App Store/TestFlight setup remain later work. The Apple capability is intentionally not in the Xcode project until Apple Developer enrollment is approved.
 
@@ -259,6 +261,10 @@ Authenticated data endpoints:
 - `GET /shopping-list` — shared household open shopping-list entries
 - `POST /shopping-list` — add a manual shopping entry (`{"name": "Oat milk"}`)
 - `PATCH /shopping-list/{item_id}` — mark an entry `purchased` or `dismissed`
+- `GET /meal-preferences` — household meal preferences (defaults: any diet, any cuisine, all meals, 45 min prep)
+- `PUT /meal-preferences` — save diet, cuisines, meal types, avoid/allergy ingredients, and max prep time for the household
+- `GET /meal-ideas` — ranked recipe ideas grounded in active inventory; optional `?meal=breakfast|lunch|dinner` and `?limit=1..6` (default 3)
+- `POST /meal-ideas/{recipe_id}/add-missing` — add a recipe’s missing ingredients to the shared Shopping list (idempotent for open entries)
 - `POST /inventory/{item_id}/resolve` — set `CONSUMED` or `WASTED` with optional date; adds automatic shopping suggestions unless leftovers/unidentified
 - `POST /inventory/{item_id}/confirm` — mark an item `PRESENT` and reset misses; also undoes an automatic scan resolution
 - `GET /usage` — usage telemetry, optional `?scan_id=...`
@@ -346,6 +352,7 @@ The Render Blueprint includes the `escence-worker` service and leaves `ESCENCE_S
 | `src/escence/context.py` | Local development request context |
 | `src/escence/auth.py` | OIDC claim validation, hashed sessions, and invite completion |
 | `src/escence/google_auth.py` | Native iOS Google ID-token verification (signature, issuer, expiry, audience, nonce) |
+| `src/escence/recipes.py` | Curated recipe catalog, preference/avoid filters, inventory matching, urgency ranking, and missing-ingredient calculation |
 | `src/escence/admin.py` | Operator CLI for invites |
 | `ios/` | SwiftUI Xcode project for the native iPhone app (`app.escence.ios`) |
 | `ios/Config/Local.xcconfig` | Public local iOS config: API base URL, Google iOS client identifiers, and signing Team ID (no secrets) |
@@ -381,6 +388,7 @@ The Render Blueprint includes the `escence-worker` service and leaves `ESCENCE_S
 | `tests/test_api.py` | FastAPI endpoint and upload tests |
 | `tests/test_auth.py` | OIDC claims, sessions, and invite tests |
 | `tests/test_native_auth.py` | Native Google ID-token verification, bearer sessions, CSRF rules, and invite/terms tests |
+| `tests/test_recipes.py`, `tests/test_meal_api.py` | Recipe matching, preference/avoid filters, urgency ranking, meal API, and household isolation |
 | `tests/test_api_auth.py` | HTTP OIDC callback, CSRF, docs, and upload-limit tests |
 | `tests/test_api_isolation.py` | Route coverage and household isolation tests |
 | `tests/test_queue.py` | Queue API flow, job leases, retries, and worker idempotency tests |

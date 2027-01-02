@@ -257,13 +257,18 @@ def test_web_ui_is_served() -> None:
     assert mark.headers["content-type"] == "image/png"
     assert 'capture="environment"' not in index.text
     assert "Recent scans" in index.text
-    assert "What to use first" in index.text
+    assert "Use first" in index.text
+    assert "Next up" in index.text
     assert "Know what’s in your kitchen—and what to use first." in index.text
     assert "plan what to get" in index.text
-    assert "What to buy next" in index.text
+    assert "Buy next" in index.text
     assert 'id="shopping-list"' in index.text
     assert 'id="today-use-list"' in index.text
-    assert "What’s in your kitchen" in index.text
+    assert 'id="cook-section"' in index.text
+    assert "From your kitchen" in index.text
+    assert 'id="meal-preferences-dialog"' in index.text
+    assert 'id="meal-ideas-list"' in index.text
+    assert "In your kitchen" in index.text
     assert 'id="location-select"' in index.text
     assert 'id="provider-select"' in index.text
     assert "Scan options" in index.text

@@ -108,7 +108,7 @@ private struct LoadingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Eyebrow(text: "Today")
-            Text("What to use first")
+            Text("Use first")
                 .font(Theme.serifTitle)
                 .foregroundStyle(Theme.ink)
             HStack(spacing: 10) {
@@ -163,7 +163,7 @@ private struct TodayCard: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
                     Eyebrow(text: "Today")
-                    Text("What to use first")
+                    Text("Use first")
                         .font(Theme.serifTitle)
                         .foregroundStyle(Theme.ink)
                 }
@@ -198,7 +198,7 @@ private struct TodayCard: View {
             }
 
             if content.showsUseBlock {
-                SectionHeading(text: "Use first")
+                SectionHeading(text: "Next up")
                     .padding(.top, 22)
 
                 if content.useRows.isEmpty {

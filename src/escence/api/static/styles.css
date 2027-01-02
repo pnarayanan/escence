@@ -967,6 +967,158 @@ button.ok:hover:not(:disabled) {
   margin: 0;
 }
 
+/* Cook */
+
+.meal-pref-summary {
+  margin: 0 0 0.7rem;
+}
+
+.meal-type-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.9rem;
+}
+
+.meal-type-filters .chip {
+  background: #fff;
+  color: var(--forest);
+  border: 1px solid var(--line-strong);
+  padding: 0.38rem 0.78rem;
+  font-size: 0.76rem;
+  font-weight: 750;
+}
+
+.meal-type-filters .chip:hover:not(:disabled) {
+  background: var(--card-soft);
+  border-color: var(--accent);
+}
+
+.meal-type-filters .chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+
+.meal-ideas-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 0.9rem;
+}
+
+.meal-idea {
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  padding: 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(22 69 63 / 3%);
+}
+
+.meal-idea h3 {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: 1.12rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.meal-idea p {
+  margin: 0;
+}
+
+.meal-idea .meal-meta {
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.meal-idea .meal-uses,
+.meal-idea .meal-missing {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.meal-idea .meal-missing {
+  color: var(--muted);
+}
+
+.meal-idea details summary {
+  cursor: pointer;
+  color: var(--accent-dark);
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.meal-idea details ol {
+  margin: 0.45rem 0 0;
+  padding-left: 1.15rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.meal-idea .meal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin-top: 0.1rem;
+}
+
+.meal-idea .meal-added {
+  color: var(--ok);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.meal-dialog {
+  width: min(460px, calc(100% - 2rem));
+}
+
+.meal-form {
+  max-height: min(86vh, 720px);
+  overflow-y: auto;
+}
+
+.meal-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.meal-form legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.meal-check-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.9rem;
+}
+
+.meal-check-group label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.meal-check-group input {
+  accent-color: var(--accent);
+}
+
 .item-menu {
   position: relative;
 }

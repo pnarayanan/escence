@@ -47,14 +47,19 @@
 		A6EC10950366F01A963FA510 /* scan_detail_failed.json in Resources */ = {isa = PBXBuildFile; fileRef = B0FBA4A4DED9DA863DC4A8D6 /* scan_detail_failed.json */; };
 		A83C81AA3D6891AF504A9751 /* ShoppingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627C03A64B1842EFD869AA0A /* ShoppingView.swift */; };
 		AAD27B33DEA01DCD47ED45C4 /* VideoPickers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3E8B668ADA21D7076C1F7D4 /* VideoPickers.swift */; };
+		ABB1FBC781239807B86FDD1B /* meal_ideas.json in Resources */ = {isa = PBXBuildFile; fileRef = B032EED802D58D619C3ED941 /* meal_ideas.json */; };
+		AF030A621856BE1E474CC093 /* CookViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E151DD6E8C8CC79E0ECC0F60 /* CookViewModel.swift */; };
+		AF8946BE013E06C58D4D1BBB /* CookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1777C6E493E7CDA9380B24 /* CookTests.swift */; };
 		B7C3A7456AFA2A7A1BBCD1CD /* error_invite_required.json in Resources */ = {isa = PBXBuildFile; fileRef = B749D27D826BAF67F9F6A6A8 /* error_invite_required.json */; };
 		BBAC9716EBF6BB5D21BAC06F /* scan_upload.json in Resources */ = {isa = PBXBuildFile; fileRef = A0C10A7F6250D6874A6683F3 /* scan_upload.json */; };
 		C227FCBC5D5936DDA1564AAC /* ScanUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B026CB4594D40750D676E56A /* ScanUploader.swift */; };
+		C29D182AD361E0E4823DEE0F /* meal_preferences.json in Resources */ = {isa = PBXBuildFile; fileRef = DFBDB3C4B156D164CA751B57 /* meal_preferences.json */; };
 		C802413F15FD7A28F6CAF211 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95EE76089A08E5D728575AED /* TodayView.swift */; };
 		CD8DA7217FAD7EE845AF843B /* ItemActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1788D49E8B6CD8E8F0D6A080 /* ItemActions.swift */; };
 		D10D385CCF2518D30F6F803F /* KeychainTokenStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 380061A830633301D464209F /* KeychainTokenStoreTests.swift */; };
 		D23BBEE675A5CC1FF5A816FD /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3E917E8707A2E3EF42F2B21 /* SignInView.swift */; };
 		D28B0E305AE2546C12D05E30 /* TodayViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97AE153CE95565B80502E81E /* TodayViewModel.swift */; };
+		D8C155B47569F7DBB5B8C536 /* CookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC8BED4A1E5B7FF6912203CA /* CookView.swift */; };
 		DE1AB82A027227B63AE5C287 /* ShoppingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E059EF81558DC4242398547 /* ShoppingViewModel.swift */; };
 		DE4F6EAFE7EAE5BFAC36605D /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57BFB8E77B8AB8122630CEB7 /* SessionStore.swift */; };
 		E0B218265890E04F32B3336F /* scan_sync.json in Resources */ = {isa = PBXBuildFile; fileRef = 211ABD5420FD4AA6A3E90480 /* scan_sync.json */; };
@@ -110,6 +115,7 @@
 		8307EA147B57F68291099844 /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
 		95EE76089A08E5D728575AED /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 		97AE153CE95565B80502E81E /* TodayViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayViewModel.swift; sourceTree = "<group>"; };
+		9A1777C6E493E7CDA9380B24 /* CookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookTests.swift; sourceTree = "<group>"; };
 		A09AB2CB836D20793DE23927 /* SessionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStoreTests.swift; sourceTree = "<group>"; };
 		A0C10A7F6250D6874A6683F3 /* scan_upload.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = scan_upload.json; sourceTree = "<group>"; };
 		A0C51868F97C09CC53CD4AD3 /* ScanFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanFlowTests.swift; sourceTree = "<group>"; };
@@ -118,6 +124,7 @@
 		AD0C94B39F7C3224B805C45D /* TodayViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayViewModelTests.swift; sourceTree = "<group>"; };
 		AF29308A2708AF2E5BC41C71 /* InviteTokenParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteTokenParserTests.swift; sourceTree = "<group>"; };
 		B026CB4594D40750D676E56A /* ScanUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanUploader.swift; sourceTree = "<group>"; };
+		B032EED802D58D619C3ED941 /* meal_ideas.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = meal_ideas.json; sourceTree = "<group>"; };
 		B0FBA4A4DED9DA863DC4A8D6 /* scan_detail_failed.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = scan_detail_failed.json; sourceTree = "<group>"; };
 		B162104B586F01F6E1227CDD /* APIError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIError.swift; sourceTree = "<group>"; };
 		B18D7D1A8A100EFB4E4FEC5A /* KitchenViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KitchenViewModel.swift; sourceTree = "<group>"; };
@@ -126,10 +133,13 @@
 		B3E917E8707A2E3EF42F2B21 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
 		B749D27D826BAF67F9F6A6A8 /* error_invite_required.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = error_invite_required.json; sourceTree = "<group>"; };
 		BBE01F149C66B8D7E25E39F0 /* TodayFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayFormatting.swift; sourceTree = "<group>"; };
+		CC8BED4A1E5B7FF6912203CA /* CookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookView.swift; sourceTree = "<group>"; };
 		CCB2ECBCDB5F6A94D9E66C12 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		CF5F6E1FBD1241DE0A9A9EE0 /* AppHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppHeader.swift; sourceTree = "<group>"; };
 		D0BC1ED4DB3F62AC81F8681D /* ScanVideoProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanVideoProcessor.swift; sourceTree = "<group>"; };
 		DCD95D80FE819C82E076AA59 /* scan_detail_completed.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = scan_detail_completed.json; sourceTree = "<group>"; };
+		DFBDB3C4B156D164CA751B57 /* meal_preferences.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = meal_preferences.json; sourceTree = "<group>"; };
+		E151DD6E8C8CC79E0ECC0F60 /* CookViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookViewModel.swift; sourceTree = "<group>"; };
 		E3E8B668ADA21D7076C1F7D4 /* VideoPickers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPickers.swift; sourceTree = "<group>"; };
 		F1CE54C3B2C064CF49FAA4EB /* APIClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClientTests.swift; sourceTree = "<group>"; };
 		F1E7164A05D84181F8A20014 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -153,6 +163,7 @@
 			children = (
 				6B5CC09ADB1FA33BC27A977C /* MainTabView.swift */,
 				7D54F3CF7EFEE386B73D3F37 /* Account */,
+				8D2D3E6B8CD34037A049D0FF /* Cook */,
 				EA1CBA0A7A9AD2775570F021 /* Kitchen */,
 				6E40D9564E5A5F2D634A079D /* Scan */,
 				905F8AB02A56B0301649B2F4 /* Shopping */,
@@ -221,6 +232,8 @@
 				3691B8BB5DACA0AB9BA5265D /* inventory.json */,
 				3F32E24D32DE27295A8B3BC1 /* locations.json */,
 				5A95DBA1BA038031FF147911 /* me.json */,
+				B032EED802D58D619C3ED941 /* meal_ideas.json */,
+				DFBDB3C4B156D164CA751B57 /* meal_preferences.json */,
 				23634DC5F93C03B89B696A2B /* native_auth.json */,
 				DCD95D80FE819C82E076AA59 /* scan_detail_completed.json */,
 				B0FBA4A4DED9DA863DC4A8D6 /* scan_detail_failed.json */,
@@ -285,6 +298,15 @@
 			path = SignIn;
 			sourceTree = "<group>";
 		};
+		8D2D3E6B8CD34037A049D0FF /* Cook */ = {
+			isa = PBXGroup;
+			children = (
+				CC8BED4A1E5B7FF6912203CA /* CookView.swift */,
+				E151DD6E8C8CC79E0ECC0F60 /* CookViewModel.swift */,
+			);
+			path = Cook;
+			sourceTree = "<group>";
+		};
 		905F8AB02A56B0301649B2F4 /* Shopping */ = {
 			isa = PBXGroup;
 			children = (
@@ -299,6 +321,7 @@
 			children = (
 				F1CE54C3B2C064CF49FAA4EB /* APIClientTests.swift */,
 				0FFA7C54916FF126125936CF /* APIModelsTests.swift */,
+				9A1777C6E493E7CDA9380B24 /* CookTests.swift */,
 				AF29308A2708AF2E5BC41C71 /* InviteTokenParserTests.swift */,
 				380061A830633301D464209F /* KeychainTokenStoreTests.swift */,
 				445BB71662AB7CC4D3EE2695 /* MorningReminderTests.swift */,
@@ -474,6 +497,8 @@
 				9CB7179663D8EEFEEFDFE25F /* inventory.json in Resources */,
 				70E7B9E9E4F47B05704EA0E0 /* locations.json in Resources */,
 				A31002562C816ADEDF9FD18A /* me.json in Resources */,
+				ABB1FBC781239807B86FDD1B /* meal_ideas.json in Resources */,
+				C29D182AD361E0E4823DEE0F /* meal_preferences.json in Resources */,
 				9E09A68F4C6B768AD1817FF2 /* native_auth.json in Resources */,
 				6FBC630DED8D457466BBB34C /* scan_detail_completed.json in Resources */,
 				A6EC10950366F01A963FA510 /* scan_detail_failed.json in Resources */,
@@ -493,6 +518,7 @@
 			files = (
 				FA1A6594EE7ABBC6B2A64149 /* APIClientTests.swift in Sources */,
 				94B6CD872CFE11BB8A3F2C8E /* APIModelsTests.swift in Sources */,
+				AF8946BE013E06C58D4D1BBB /* CookTests.swift in Sources */,
 				9F08B4CCB3C4ACA118EF0C7E /* InviteTokenParserTests.swift in Sources */,
 				D10D385CCF2518D30F6F803F /* KeychainTokenStoreTests.swift in Sources */,
 				7DA317B38A5676C96846C16A /* MorningReminderTests.swift in Sources */,
@@ -515,6 +541,8 @@
 				79686F2B88418CFBB72EE740 /* AccountView.swift in Sources */,
 				2E2CF77FDB57597F4F66D950 /* AppConfig.swift in Sources */,
 				F73EC4B141544D064D47D78E /* AppHeader.swift in Sources */,
+				D8C155B47569F7DBB5B8C536 /* CookView.swift in Sources */,
+				AF030A621856BE1E474CC093 /* CookViewModel.swift in Sources */,
 				94996F2589F9C14D6FEF5B08 /* EscenceApp.swift in Sources */,
 				45B5317297CFAFDC51F275B1 /* GoogleSignInService.swift in Sources */,
 				9F52CD6FB84B1077F0D5BC57 /* InviteTokenParser.swift in Sources */,

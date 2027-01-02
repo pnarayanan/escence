@@ -90,6 +90,26 @@ final class APIModelsTests: XCTestCase {
         XCTAssertEqual(sync.observations.count, 3)
     }
 
+    func testDecodesMealPreferencesAndIdeas() throws {
+        let preferences = try TestFixtures.decode(MealPreferences.self, from: "meal_preferences")
+        XCTAssertEqual(preferences.diet, "vegetarian")
+        XCTAssertEqual(preferences.cuisines, ["indian"])
+        XCTAssertEqual(preferences.mealTypes, ["breakfast", "lunch", "dinner"])
+        XCTAssertEqual(preferences.avoidIngredients, ["peanuts"])
+        XCTAssertEqual(preferences.maxPrepMinutes, 30)
+
+        let ideas = try TestFixtures.decode([MealIdea].self, from: "meal_ideas")
+        XCTAssertEqual(ideas.map(\.recipeId), ["masala-scrambled-eggs", "masala-oats"])
+        let first = ideas[0]
+        XCTAssertEqual(first.title, "Masala scrambled eggs")
+        XCTAssertEqual(first.mealTypes, ["breakfast", "lunch"])
+        XCTAssertEqual(first.uses.map(\.ingredient), ["Eggs", "Onion", "Tomato"])
+        XCTAssertEqual(first.uses.first?.daysUntilExpiry, 0)
+        XCTAssertEqual(first.missingIngredients, ["Cilantro"])
+        XCTAssertEqual(first.steps.count, 2)
+        XCTAssertEqual(ideas[1].missingIngredients, ["Carrot", "Peas"])
+    }
+
     func testAPIDateParserHandlesFractionalAndWholeSeconds() {
         XCTAssertNotNil(APIDateParser.date(from: "2027-01-01T12:00:00Z"))
         XCTAssertNotNil(APIDateParser.date(from: "2027-01-01T12:00:00.123456+00:00"))

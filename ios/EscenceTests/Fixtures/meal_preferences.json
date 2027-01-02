@@ -1,0 +1,15 @@
+{
+  "diet": "vegetarian",
+  "cuisines": [
+    "indian"
+  ],
+  "meal_types": [
+    "breakfast",
+    "lunch",
+    "dinner"
+  ],
+  "avoid_ingredients": [
+    "peanuts"
+  ],
+  "max_prep_minutes": 30
+}

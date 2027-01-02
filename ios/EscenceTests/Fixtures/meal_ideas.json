@@ -1,0 +1,90 @@
+[{
+  "recipe_id": "masala-scrambled-eggs",
+  "title": "Masala scrambled eggs",
+  "description": "Soft scrambled eggs with onion, tomato, and cilantro.",
+  "meal_types": [
+    "breakfast",
+    "lunch"
+  ],
+  "cuisines": [
+    "indian"
+  ],
+  "diet_tags": [
+    "high_protein",
+    "vegetarian"
+  ],
+  "prep_minutes": 10,
+  "uses": [
+    {
+      "ingredient": "Eggs",
+      "item_id": "item-eggs",
+      "item_name": "eggs",
+      "days_until_expiry": 0
+    },
+    {
+      "ingredient": "Onion",
+      "item_id": "item-onion",
+      "item_name": "onion",
+      "days_until_expiry": 4
+    },
+    {
+      "ingredient": "Tomato",
+      "item_id": "item-tomato",
+      "item_name": "tomato",
+      "days_until_expiry": 2
+    }
+  ],
+  "missing_ingredients": [
+    "Cilantro"
+  ],
+  "steps": [
+    "Soften the onion and tomato in a pan with a little oil.",
+    "Add beaten eggs, scramble gently, and finish with cilantro."
+  ]
+},
+{
+  "recipe_id": "masala-oats",
+  "title": "Masala oats",
+  "description": "Savory oats with vegetables and warm spices.",
+  "meal_types": [
+    "breakfast",
+    "lunch"
+  ],
+  "cuisines": [
+    "indian"
+  ],
+  "diet_tags": [
+    "light",
+    "vegan",
+    "vegetarian"
+  ],
+  "prep_minutes": 15,
+  "uses": [
+    {
+      "ingredient": "Oats",
+      "item_id": "item-oats",
+      "item_name": "oats",
+      "days_until_expiry": null
+    },
+    {
+      "ingredient": "Onion",
+      "item_id": "item-onion",
+      "item_name": "onion",
+      "days_until_expiry": 4
+    },
+    {
+      "ingredient": "Tomato",
+      "item_id": "item-tomato",
+      "item_name": "tomato",
+      "days_until_expiry": 2
+    }
+  ],
+  "missing_ingredients": [
+    "Carrot",
+    "Peas"
+  ],
+  "steps": [
+    "Sauté the onion, carrot, and tomato with cumin and turmeric.",
+    "Add the oats and water or broth, simmer until creamy, and stir in peas."
+  ]
+}]

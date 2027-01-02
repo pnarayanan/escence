@@ -56,23 +56,18 @@ struct BrandHeader: View {
 
     private func accountButton(action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 15, weight: .semibold))
-                Text("Account")
-            }
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(.white.opacity(0.12))
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .stroke(.white.opacity(0.2), lineWidth: 1)
-            )
+            Image(systemName: "person.crop.circle")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .background(
+                    Circle()
+                        .fill(.white.opacity(0.12))
+                )
+                .overlay(
+                    Circle()
+                        .stroke(.white.opacity(0.2), lineWidth: 1)
+                )
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Account")

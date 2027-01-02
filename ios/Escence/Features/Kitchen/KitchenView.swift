@@ -59,7 +59,7 @@ struct KitchenView: View {
     private var kitchenLoading: some View {
         VStack(alignment: .leading, spacing: 14) {
             Eyebrow(text: "Kitchen")
-            Text("What’s in your kitchen")
+            Text("In your kitchen")
                 .font(Theme.serifTitle)
                 .foregroundStyle(Theme.ink)
             HStack(spacing: 10) {
@@ -104,7 +104,7 @@ struct KitchenView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
                     Eyebrow(text: "Kitchen")
-                    Text("What’s in your kitchen")
+                    Text("In your kitchen")
                         .font(Theme.serifTitle)
                         .foregroundStyle(Theme.ink)
                 }

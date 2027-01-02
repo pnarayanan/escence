@@ -262,3 +262,41 @@ struct ShoppingItemCreateRequest: Encodable, Sendable {
 struct ShoppingItemUpdateRequest: Encodable, Sendable {
     let status: String
 }
+
+struct MealPreferences: Codable, Equatable, Sendable {
+    var diet: String
+    var cuisines: [String]
+    var mealTypes: [String]
+    var avoidIngredients: [String]
+    var maxPrepMinutes: Int
+
+    static let defaults = MealPreferences(
+        diet: "any",
+        cuisines: [],
+        mealTypes: ["breakfast", "lunch", "dinner"],
+        avoidIngredients: [],
+        maxPrepMinutes: 45
+    )
+}
+
+struct MealIdeaUse: Decodable, Equatable, Sendable {
+    let ingredient: String
+    let itemId: String
+    let itemName: String
+    let daysUntilExpiry: Int?
+}
+
+struct MealIdea: Decodable, Identifiable, Equatable, Sendable {
+    let recipeId: String
+    let title: String
+    let description: String
+    let mealTypes: [String]
+    let cuisines: [String]
+    let dietTags: [String]
+    let prepMinutes: Int
+    let uses: [MealIdeaUse]
+    let missingIngredients: [String]
+    let steps: [String]
+
+    var id: String { recipeId }
+}

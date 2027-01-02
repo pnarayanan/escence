@@ -148,7 +148,7 @@
           <div class="section-head">
             <div>
               <p class="eyebrow">Today</p>
-              <h2>What to use first</h2>
+              <h2>Use first</h2>
             </div>
           </div>
           <div id="today-questions-block" class="today-block" hidden>
@@ -161,7 +161,7 @@
             <button type="button" class="btn primary" id="start-scan-button">Scan your first shelf</button>
           </div>
           <div id="today-use-block" class="today-block">
-            <h3>Use first</h3>
+            <h3>Next up</h3>
             <div id="today-use-list" class="item-list">
               <p class="muted">Loading…</p>
             </div>
@@ -172,7 +172,7 @@
           <div class="section-head">
             <div>
               <p class="eyebrow">Shopping list</p>
-              <h2>What to buy next</h2>
+              <h2>Buy next</h2>
             </div>
             <button type="button" class="ghost" id="share-shopping-button">Share list</button>
           </div>
@@ -184,6 +184,27 @@
             <button type="submit" id="shopping-add-button" class="btn secondary small">Add</button>
           </form>
           <div id="shopping-status" class="status" role="status" aria-live="polite"></div>
+        </section>
+
+        <section class="card card-wide cook-card" id="cook-section">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Cook</p>
+              <h2>From your kitchen</h2>
+            </div>
+            <button type="button" class="ghost" id="meal-preferences-button">Preferences</button>
+          </div>
+          <p id="meal-preferences-summary" class="muted meal-pref-summary"></p>
+          <div id="meal-type-filters" class="meal-type-filters" role="group" aria-label="Meal type">
+            <button type="button" class="chip active" data-meal-filter="">All</button>
+            <button type="button" class="chip" data-meal-filter="breakfast">Breakfast</button>
+            <button type="button" class="chip" data-meal-filter="lunch">Lunch</button>
+            <button type="button" class="chip" data-meal-filter="dinner">Dinner</button>
+          </div>
+          <div id="meal-ideas-list" class="meal-ideas-list">
+            <p class="muted">Loading…</p>
+          </div>
+          <div id="meal-status" class="status" role="status" aria-live="polite"></div>
         </section>
 
         <section class="card card-wide scan-card" id="scan-section">
@@ -226,7 +247,7 @@
           <div class="section-head">
             <div>
               <p class="eyebrow">Kitchen</p>
-              <h2>What’s in your kitchen</h2>
+              <h2>In your kitchen</h2>
             </div>
             <span id="inventory-count" class="muted"></span>
           </div>
@@ -247,6 +268,56 @@
         </span>
       </div>
     </footer>
+
+    <dialog id="meal-preferences-dialog" class="auth-dialog meal-dialog" aria-labelledby="meal-preferences-title">
+      <form id="meal-preferences-form" class="auth-dialog-card meal-form">
+        <button type="button" class="auth-dialog-close" data-close-meal-prefs aria-label="Close">×</button>
+        <p class="eyebrow">Cook</p>
+        <h2 id="meal-preferences-title">Meal preferences</h2>
+        <p class="lede">Used to rank recipe ideas from what’s already in your kitchen.</p>
+        <label>
+          Diet style
+          <select id="meal-diet-select">
+            <option value="any">Any</option>
+            <option value="vegetarian">Vegetarian</option>
+            <option value="vegan">Vegan</option>
+            <option value="mediterranean">Mediterranean</option>
+            <option value="high_protein">High protein</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+        <fieldset class="meal-check-group">
+          <legend>Cuisines</legend>
+          <label><input type="checkbox" name="meal-cuisine" value="indian"> Indian</label>
+          <label><input type="checkbox" name="meal-cuisine" value="mediterranean"> Mediterranean</label>
+          <label><input type="checkbox" name="meal-cuisine" value="american"> American</label>
+        </fieldset>
+        <fieldset class="meal-check-group">
+          <legend>Meals</legend>
+          <label><input type="checkbox" name="meal-type" value="breakfast"> Breakfast</label>
+          <label><input type="checkbox" name="meal-type" value="lunch"> Lunch</label>
+          <label><input type="checkbox" name="meal-type" value="dinner"> Dinner</label>
+        </fieldset>
+        <label>
+          Max prep time
+          <select id="meal-prep-select">
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="45">45 minutes</option>
+            <option value="60">60 minutes</option>
+          </select>
+        </label>
+        <label>
+          Avoid or allergies
+          <input id="meal-avoid-input" type="text" placeholder="e.g. peanuts, dairy, gluten">
+        </label>
+        <p class="small-note">
+          Pantry staples like oil, salt, and spices are assumed. Always check labels for allergies.
+        </p>
+        <p class="small-note auth-terms-error" id="meal-preferences-error" hidden>Pick at least one meal.</p>
+        <button type="submit" class="btn primary full">Save preferences</button>
+      </form>
+    </dialog>
 
     <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-dialog-title">
       <div class="auth-dialog-card">
