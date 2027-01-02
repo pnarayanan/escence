@@ -250,6 +250,11 @@ def test_web_ui_is_served() -> None:
     index = client.get("/")
     assert index.status_code == 200
     assert "Escence" in index.text
+    assert "/static/mark.png" in index.text
+    assert "/static/mark.svg" not in index.text
+    mark = client.get("/static/mark.png")
+    assert mark.status_code == 200
+    assert mark.headers["content-type"] == "image/png"
     assert 'capture="environment"' not in index.text
     assert "Recent scans" in index.text
     assert "What to use first" in index.text
@@ -298,6 +303,8 @@ def test_landing_page_served_on_apex_host() -> None:
     landing = apex.get("/")
     assert landing.status_code == 200
     assert "Stay on top of your kitchen. Waste less." in landing.text
+    assert "/static/mark.png" in landing.text
+    assert "/static/mark.svg" not in landing.text
     assert "Escence keeps track of what’s in your kitchen so you can use things in" in landing.text
     assert "time, waste less, and plan what to get." in landing.text
     assert "Three simple steps." in landing.text
